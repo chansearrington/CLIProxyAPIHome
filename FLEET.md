@@ -490,8 +490,7 @@ dedupe key and its sparse pending index. Deployed 2026-11-19 with the leads paus
 Home node `695d7cc4-3138-4c50-94e7-e07c71782bad` "Hyper’s RTX", client key **12** (user Hyper,
 channel group 1 only, no Copilot/Microsoft). CPA 8.0.80 `linux_aarch64` runs as the systemd
 **user** unit `cpa-home-node.service` (linger on, journald logs) with the same wrapper and ports
-(18317/18319) as the Macs. Claude Code on the RTX goes through it; Codex is configured but its
-CLI still needs `omarchy install ai cli codex` (sudo).
+(18317/18319) as the Macs. Claude Code and Codex on the RTX go through it.
 
 - Every plugin in Home's manifest must ship a `linux/arm64` artifact: CPA exits at startup when
   its platform is missing. Copilot 0.3.7 now lists three artifacts; the plugin fork builds

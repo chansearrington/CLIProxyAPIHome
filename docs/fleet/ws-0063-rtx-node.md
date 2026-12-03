@@ -1,7 +1,6 @@
 # ws-0063 — Hyper's RTX joins as the sixth CPA Home node (first Linux node)
 
-Status: node live and verified 2026-12-03 08:31 UTC. Claude Code on the RTX goes through it.
-Codex is configured but the Codex CLI is not installed yet (needs Hyper's sudo password).
+Status: node live and verified 2026-12-03 08:31 UTC. Claude Code and Codex on the RTX go through it.
 Home's fleet automation does not manage this node yet (see "Upgrades").
 
 ## Chanse's decisions (2026-12-03)
@@ -62,8 +61,9 @@ Home numbered the key 12 because ids 7–11 were used by earlier, now-deleted ke
   Backup: `~/.claude/backups/settings.json.pre-cpa-home-20261203T083752Z`.
 - `~/.codex/config.toml` (new): provider `cpa` → `http://127.0.0.1:18317/v1`, `responses` wire
   API, auth command = the same key script, model `gpt-6.2-sol`, high reasoning.
-- Codex CLI is not installed. Omarchy installs it as the `openai-codex` package, which needs
-  sudo: on the RTX run `omarchy install ai cli codex`.
+- Codex CLI 0.173.0 was installed by Chanse with `omarchy install ai cli codex` (sudo). Its first
+  run added Omarchy's `[features] hooks`, `[tui]` and a trusted hook hash to `config.toml`; the
+  `cpa` provider settings are unchanged.
 
 ## Verification (2026-12-03 UTC)
 
@@ -74,7 +74,7 @@ Home numbered the key 12 because ids 7–11 were used by earlier, now-deleted ke
 - Real requests, all recorded in Home under key 12 and served by shared accounts:
   usage 5541727 (Sonnet 5.5, curl), 5541728 (GPT 6.2 Sol, curl), 5541777 (Sonnet 5.5,
   `claude -p`), 5541781 (Opus 5.5, `claude -p`), 5541791 (GPT 6.2 Sol, Responses API — the
-  path Codex uses).
+  path Codex uses), 5552793 (GPT 6.2 Sol, real `codex exec`, 09:58 UTC).
 
 ## Upgrades
 
@@ -100,7 +100,6 @@ in fleet policy `nodes`, so rollouts never touch it. Until PR #60 is merged and 
 
 ## Not done / follow-ups
 
-- Codex CLI install (sudo) and a real `codex exec` proof.
 - Key 12 is not in 1Password: `op` on the laptop could not see the SKYNET vault in this session.
   Home holds the key; add a `CPA Home access — Hyper’s RTX` item when `op` works.
 - No OpenClaw agent or gateway on the RTX; it is a node plus Claude Code/Codex only.
