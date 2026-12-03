@@ -11,16 +11,31 @@ python3 -B install.py --host home.example --agent moxy
 ```
 
 The agent name selects the node-local agent-os maintenance lock (`moxy`, `hyper`, `lara`, `chip`).
-For a laptop CPA node without OpenClaw, omit `--agent`. The first adapter is darwin/arm64.
-Certificate files remain owned by CPA in `~/.cli-proxy-api/`; they are never copied to Home or
-into this package. The server's CA and hostname are verified for every connection.
+For a standalone CPA node without an agent-os maintenance lock, omit `--agent`. Certificate
+files remain owned by CPA in `~/.cli-proxy-api/`; the worker verifies Home's CA and hostname.
 
-The installer adds `ai.openclaw.cpa-home-fleet-worker`, polling every 60 seconds. Polling does not
-choose policy or an update target: Home sends at most one typed task with an exact lease token.
+On macOS arm64, the installer adds the existing `ai.openclaw.cpa-home-fleet-worker` launchd job.
+On Linux arm64 or amd64, run the same installer as the CPA service owner, not as root. It copies
+`cpa-home-fleet-worker.service` and `.timer` into the user's systemd configuration and enables
+only the timer. The user manager must already be running; enable linger separately if the worker
+must poll after logout. Before installing, verify `systemctl --user is-active cpa-home-node.service`
+reports `active`. The installer does not create or restart the CPA node service.
+
+The Linux node must run `~/.openclaw/services/cpa-home-node/cli-proxy-api`, with its existing
+`install-manifest.json`, a native API on `127.0.0.1:18317`, and readiness on
+`http://127.0.0.1:18319/healthz`. A readiness wrapper reports `ready`, `supervisor_pid` and
+`cpa_pid`; the worker ties the supervisor to systemd and checks the actual CPA executable's hash.
+Use the same local probe key setup as on macOS. If OpenClaw is installed outside the systemd user
+manager's `PATH`, set `PATH` in a `cpa-home-fleet-worker.service` user drop-in to include the
+OpenClaw and Node executable directories as well as `/usr/bin`. View worker status with
+`systemctl --user status cpa-home-fleet-worker.timer` or logs with
+`journalctl --user -u cpa-home-fleet-worker.service`.
+
+Workers poll about once a minute. Home sends at most one typed task with an exact lease token.
 The local run lock, maintenance lock, retained receipts and server lease prevent duplicate work.
 A certificate can read/report only its own registered node tasks. Model sync preserves operator
-model choices and unrelated configuration. Binary changes reuse the existing verified restart-
-in-place/rollback script; no service is stopped or unloaded by a node upgrade.
+choices and unrelated configuration. Updates restart the existing node service in place and
+can restore the verified `.bak`; they never disable or unload the node unit.
 
 Catalog tasks update OpenClaw and Claude Code independently. A CPA-wired Claude Code
 installation is a catalog target even without OpenClaw, so laptop menus participate in
@@ -39,11 +54,16 @@ Settings, bundle hashes and private receipts live under
 The worker prints status codes, operation and job ID, never lease tokens or credentials. Home's
 Management API `GET /v8/management/fleet` shows the fleet-wide policy and history.
 
-To pause this executor only:
+To pause future polls on this executor only (let any active task finish):
 
 ```sh
+# macOS
 launchctl bootout gui/$(id -u)/ai.openclaw.cpa-home-fleet-worker
+# Linux
+systemctl --user stop cpa-home-fleet-worker.timer
 ```
+
+On Linux, resume with `systemctl --user start cpa-home-fleet-worker.timer`.
 
 Pause Home policy before manual fleet maintenance. If Home reports an active task, let its owner
 finish/reconcile before changing ownership. Keep receipts and binary/config backups; do not reset
@@ -65,7 +85,7 @@ files with exact version-archive or UUID-receipt names qualify; no directories o
 followed. Settings, locks, acceptance/latest records, staged binaries, catalog backups and old
 workstream folders are untouched. Cleanup failures log fixed codes and do not prevent tasks.
 
-Offline worker tests, including both naming conventions, from this directory:
-`python3 -I -m unittest discover -p '*test*.py'` and
-`/usr/bin/python3 -I -m unittest discover -p '*test*.py'`.
+Offline worker tests from this directory: `python3 -IB -m unittest discover -p 'test_*.py'`.
+With Python 3.11 or newer, `python3 -IB -m unittest discover -p '*test*.py'` also runs the
+historical deployment and backup-tool checks.
 Home's Go state-machine and security tests run on the Ark with the rest of the Home suite.

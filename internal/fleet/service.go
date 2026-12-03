@@ -267,7 +267,7 @@ func addEvent(st *State, now time.Time, nodeID, operation, status, version strin
 }
 
 func validInventory(in Inventory) bool {
-	return versionPattern.MatchString(in.Version) && hashPattern.MatchString(in.SHA256) && in.Size > 0 && in.Platform == "darwin/arm64"
+	return versionPattern.MatchString(in.Version) && hashPattern.MatchString(in.SHA256) && in.Size > 0 && canonicalPlatform(in.Platform) != ""
 }
 
 // PatchAllowed never promotes a different release line or a prerelease automatically.
@@ -326,6 +326,9 @@ func (s *Service) Review(ctx context.Context, version string, approve bool, acto
 			return fmt.Errorf("release is not the currently verified candidate")
 		}
 		if run != nil && run.Phase == "held" && run.Release.Version == version {
+			if !requiredAssetsAvailable(st, &run.Release, run.Completed) {
+				return fmt.Errorf("verified release asset unavailable for a required worker")
+			}
 			ids := []string{}
 			for _, n := range st.Policy.Nodes {
 				if n.Required {
@@ -339,6 +342,9 @@ func (s *Service) Review(ctx context.Context, version string, approve bool, acto
 			run.Approved = true
 			run.Error = ""
 		} else {
+			if !requiredAssetsAvailable(st, st.Latest, nil) {
+				return fmt.Errorf("verified release asset unavailable for a required worker")
+			}
 			startRollout(st, *st.Latest, true, now)
 		}
 		st.CheckError = ""
@@ -357,9 +363,9 @@ func registered(policy Policy, id string) bool {
 	return false
 }
 
-func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, error) {
+func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) (Plan, error) {
 	plan := Plan{PollSeconds: 60, Status: "disabled"}
-	if !validInventory(in) {
+	if !validInventory(inventory) {
 		return plan, fmt.Errorf("invalid worker inventory")
 	}
 	metadata := s.Catalog()
@@ -369,12 +375,19 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 	}
 	digest := sha256.Sum256(data)
 	catalogHash := hex.EncodeToString(digest[:])
+	var platform string
 	errPlan := s.change(ctx, func(st *State, now time.Time) error {
 		plan = Plan{PollSeconds: 60, Enabled: st.Policy.Enabled, Status: "disabled"}
 		if !registered(st.Policy, nodeID) {
 			return fmt.Errorf("worker is not registered in fleet policy")
 		}
 		ns := st.Nodes[nodeID]
+		in := inventory
+		if in.Platform == "" {
+			in.Platform = ns.Platform
+		}
+		in.Platform = canonicalPlatform(in.Platform)
+		platform = in.Platform
 		ns.Inventory = in
 		ns.SeenAt = now
 		st.Nodes[nodeID] = ns
@@ -384,6 +397,10 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 		voidUnstartedJob(st, now)
 		if st.Active != nil {
 			plan.Status = "operation_active"
+			if st.Active.NodeID == nodeID && canonicalPlatform(st.Active.Before.Platform) != in.Platform {
+				plan.Status = "worker_platform_changed"
+				return nil
+			}
 			if st.Active.NodeID == nodeID {
 				job := *st.Active
 				job.Metadata = metadata
@@ -416,6 +433,10 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 				next := st.Rollout.Rollback[0]
 				if next == nodeID {
 					before := st.Rollout.Completed[next]
+					if canonicalPlatform(before.Platform) != in.Platform {
+						plan.Status = "worker_platform_changed"
+						return nil
+					}
 					job := newJob(nodeID, "rollback", now, in)
 					job.Release = &Release{Version: before.Version, SHA256: before.SHA256, Size: before.Size}
 					st.Active = job
@@ -458,13 +479,16 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 					addEvent(st, now, "", "rollout", "complete_required", run.Release.Version)
 				} else {
 					plan.Status = "scheduled"
-					if windowReady(st, run.Window, now) {
+					if !requiredAssetsAvailable(st, &run.Release, run.Completed) {
+						plan.Status = "release_asset_unavailable"
+					} else if windowReady(st, run.Window, now) {
 						if next == nodeID {
-							if !(PatchAllowed(in.Version, run.Release.Version) || (run.Approved && VersionNewer(in.Version, run.Release.Version)) || (in.Version == run.Release.Version && in.SHA256 == run.Release.SHA256)) {
+							release := run.Release.forPlatform(in.Platform)
+							if !(PatchAllowed(in.Version, release.Version) || (run.Approved && VersionNewer(in.Version, release.Version)) || (in.Version == release.Version && in.SHA256 == release.SHA256)) {
 								return fmt.Errorf("worker version changed during rollout")
 							}
 							job := newJob(nodeID, "upgrade", now, in)
-							job.Release = &run.Release
+							job.Release = release
 							st.Active = job
 							plan.Job = job
 						}
@@ -480,7 +504,10 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 						optional = !n.Required
 					}
 				}
-				if optional && st.Policy.OptionalWindow != "" {
+				release := run.Release.forPlatform(in.Platform)
+				if optional && st.Policy.OptionalWindow != "" && release == nil {
+					plan.Status = "release_asset_unavailable"
+				} else if optional && st.Policy.OptionalWindow != "" {
 					if run.OptionalWindows == nil {
 						run.OptionalWindows = map[string]*Window{}
 					}
@@ -493,7 +520,7 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 					plan.Status = "optional_scheduled"
 					if windowReady(st, w, now) {
 						job := newJob(nodeID, "upgrade", now, in)
-						job.Release = &run.Release
+						job.Release = release
 						st.Active = job
 						plan.Job = job
 						plan.Status = "optional_upgrade"
@@ -518,7 +545,7 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 	})
 	if errPlan == nil {
 		if state, errState := s.Status(ctx); errState == nil && state.Accepted != nil {
-			accepted := state.Accepted
+			accepted := state.Accepted.forPlatform(platform)
 			verified := []string{}
 			ready := true
 			for _, node := range state.Policy.Nodes {
@@ -526,13 +553,14 @@ func (s *Service) Plan(ctx context.Context, nodeID string, in Inventory) (Plan, 
 					continue
 				}
 				status, ok := state.Nodes[node.ID]
-				if !ok || status.Version != accepted.Version || status.SHA256 != accepted.SHA256 || status.Size != accepted.Size {
+				asset := state.Accepted.forPlatform(status.Platform)
+				if !ok || asset == nil || status.Version != asset.Version || status.SHA256 != asset.SHA256 || status.Size != asset.Size {
 					ready = false
 					break
 				}
 				verified = append(verified, node.ID)
 			}
-			if ready && len(verified) > 0 {
+			if accepted != nil && ready && len(verified) > 0 {
 				release := *accepted
 				release.ArchiveSize = 0
 				release.AssetUpdatedAt = time.Time{}
@@ -589,7 +617,11 @@ func (s *Service) Report(ctx context.Context, nodeID string, result Result) erro
 			return nil
 		}
 		if result.Status == "success" {
-			if !validInventory(result.Inventory) {
+			in := result.Inventory
+			if in.Platform == "" {
+				in.Platform = job.Before.Platform
+			}
+			if !validInventory(in) || canonicalPlatform(in.Platform) != canonicalPlatform(job.Before.Platform) {
 				return fmt.Errorf("invalid successful worker inventory")
 			}
 			if job.Operation == "upgrade" || job.Operation == "rollback" {
@@ -597,7 +629,8 @@ func (s *Service) Report(ctx context.Context, nodeID string, result Result) erro
 					return fmt.Errorf("installed binary does not match the job")
 				}
 			}
-			ns.Inventory = result.Inventory
+			in.Platform = canonicalPlatform(in.Platform)
+			ns.Inventory = in
 			if job.Operation == "catalog" {
 				ns.CatalogHash = job.CatalogHash
 				ns.CatalogAt = now
@@ -754,7 +787,7 @@ func (s *Service) checkRelease(ctx context.Context) error {
 			}
 			return nil
 		}
-		if !versionPattern.MatchString(release.Version) || !hashPattern.MatchString(release.SHA256) || !hashPattern.MatchString(release.ArchiveSHA256) || release.Size <= 0 {
+		if !versionPattern.MatchString(release.Version) || (release.forPlatform(macPlatform) == nil && release.forPlatform("linux/arm64") == nil && release.forPlatform("linux/amd64") == nil) {
 			st.CheckError = "invalid_stable_release"
 			st.CheckRetryAt = now.Add(time.Duration(st.Policy.IntervalSeconds) * time.Second)
 			return nil
@@ -770,7 +803,9 @@ func (s *Service) checkRelease(ctx context.Context) error {
 			}
 		}
 		sort.Strings(versions)
-		if len(versions) > 0 && versions[0] != release.Version && !PatchAllowed(versions[0], release.Version) {
+		if !requiredAssetsAvailable(st, &release, nil) {
+			st.CheckError = "release_asset_unavailable"
+		} else if len(versions) > 0 && versions[0] != release.Version && !PatchAllowed(versions[0], release.Version) {
 			st.CheckError = "release_requires_review"
 		}
 		return nil

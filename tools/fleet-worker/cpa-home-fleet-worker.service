@@ -1,0 +1,7 @@
+[Unit]
+Description=CPA Home fleet worker
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -B "%h/.openclaw/services/cpa-home-fleet-worker/current/worker.py" --settings "%h/.openclaw/services/cpa-home-fleet-worker/settings.json"

@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll CPA Home for fleet tasks
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=60s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

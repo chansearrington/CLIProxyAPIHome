@@ -22,6 +22,46 @@ import (
 const releaseAPI = "https://api.github.com/repos/router-for-me/CLIProxyAPI/releases/latest"
 const releasePrefix = "https://github.com/router-for-me/CLIProxyAPI/releases/download/"
 
+const macPlatform = "darwin/arm64"
+
+func canonicalPlatform(platform string) string {
+	switch platform {
+	case "", macPlatform:
+		return macPlatform
+	case "linux/arm64", "linux/aarch64":
+		return "linux/arm64"
+	case "linux/amd64", "linux/x86_64":
+		return "linux/amd64"
+	default:
+		return ""
+	}
+}
+
+// forPlatform selects a verified binary, never a different platform's fallback.
+func (r *Release) forPlatform(platform string) *Release {
+	if r == nil {
+		return nil
+	}
+	platform = canonicalPlatform(platform)
+	asset := r.PlatformAssets[platform]
+	if platform == macPlatform {
+		asset = *r
+	}
+	if asset.Version != r.Version || !hashPattern.MatchString(asset.SHA256) || !hashPattern.MatchString(asset.ArchiveSHA256) || asset.Size <= 0 {
+		return nil
+	}
+	asset.PlatformAssets = nil
+	return &asset
+}
+
+type releaseAsset struct {
+	Name      string    `json:"name"`
+	URL       string    `json:"browser_download_url"`
+	Digest    string    `json:"digest"`
+	Size      int64     `json:"size"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type ReleaseCheckError struct {
 	Code       string
 	RetryAt    time.Time
@@ -93,16 +133,10 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 		return Release{}, errRead
 	}
 	var release struct {
-		Tag        string `json:"tag_name"`
-		Prerelease bool   `json:"prerelease"`
-		Draft      bool   `json:"draft"`
-		Assets     []struct {
-			Name      string    `json:"name"`
-			URL       string    `json:"browser_download_url"`
-			Digest    string    `json:"digest"`
-			Size      int64     `json:"size"`
-			UpdatedAt time.Time `json:"updated_at"`
-		} `json:"assets"`
+		Tag        string         `json:"tag_name"`
+		Prerelease bool           `json:"prerelease"`
+		Draft      bool           `json:"draft"`
+		Assets     []releaseAsset `json:"assets"`
 	}
 	if errDecode := json.Unmarshal(raw, &release); errDecode != nil {
 		return Release{}, &ReleaseCheckError{Code: "invalid_release_json"}
@@ -111,53 +145,90 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 	if release.Draft || release.Prerelease || !versionPattern.MatchString(version) {
 		return Release{}, &ReleaseCheckError{Code: "release_is_not_stable"}
 	}
-	name := "CLIProxyAPI_" + version + "_darwin_aarch64.tar.gz"
-	archiveURL, checksURL, assetDigest := "", "", ""
-	var assetSize int64
-	var assetUpdatedAt time.Time
+	assets := make(map[string]releaseAsset, len(release.Assets))
 	for _, asset := range release.Assets {
-		if asset.Name == name {
-			archiveURL = asset.URL
-			assetDigest = asset.Digest
-			assetSize = asset.Size
-			assetUpdatedAt = asset.UpdatedAt
+		assets[asset.Name] = asset
+	}
+	prefix := releasePrefix + release.Tag + "/"
+	checksURL := assets["checksums.txt"].URL
+	var checks []byte
+	var errChecks error
+	readChecks := func() ([]byte, error) {
+		if checks == nil && errChecks == nil {
+			checks, errChecks = read(checksURL, 1<<20)
 		}
-		if asset.Name == "checksums.txt" {
-			checksURL = asset.URL
+		return checks, errChecks
+	}
+	result := Release{Version: version}
+	var firstError error
+	for _, platform := range []struct{ id, suffix string }{
+		{macPlatform, "darwin_aarch64"}, {"linux/arm64", "linux_aarch64"}, {"linux/amd64", "linux_amd64"},
+	} {
+		name := "CLIProxyAPI_" + version + "_" + platform.suffix + ".tar.gz"
+		asset, ok := assets[name]
+		if !ok {
+			continue
+		}
+		if asset.URL != prefix+name || checksURL != prefix+"checksums.txt" {
+			if firstError == nil {
+				firstError = &ReleaseCheckError{Code: "unexpected_release_asset_origin"}
+			}
+			continue
+		}
+		verified, errVerify := verifyReleaseAsset(version, asset, previous.forPlatform(platform.id), readChecks, read)
+		if errVerify != nil {
+			if firstError == nil {
+				firstError = errVerify
+			}
+			continue
+		}
+		if platform.id == macPlatform {
+			result = verified
+		} else {
+			if result.PlatformAssets == nil {
+				result.PlatformAssets = map[string]Release{}
+			}
+			result.PlatformAssets[platform.id] = verified
 		}
 	}
-	expectedPrefix := releasePrefix + release.Tag + "/"
-	if !strings.HasPrefix(archiveURL, expectedPrefix) || !strings.HasPrefix(checksURL, expectedPrefix) {
-		return Release{}, &ReleaseCheckError{Code: "unexpected_release_asset_origin"}
+	if result.SHA256 != "" || len(result.PlatformAssets) > 0 {
+		return result, nil
 	}
-	if previous != nil && previous.Version == version && previous.URL == archiveURL && hashPattern.MatchString(previous.ArchiveSHA256) {
-		sameDigest := assetDigest == "sha256:"+previous.ArchiveSHA256
-		sameMetadata := assetDigest == "" && assetSize > 0 && assetSize == previous.ArchiveSize && !assetUpdatedAt.IsZero() && assetUpdatedAt.Equal(previous.AssetUpdatedAt)
+	if firstError != nil {
+		return Release{}, firstError
+	}
+	return Release{}, &ReleaseCheckError{Code: "release_asset_unavailable"}
+}
+
+func verifyReleaseAsset(version string, asset releaseAsset, previous *Release, readChecks func() ([]byte, error), read func(string, int64) ([]byte, error)) (Release, error) {
+	if previous != nil && previous.Version == version && previous.URL == asset.URL {
+		sameDigest := asset.Digest == "sha256:"+previous.ArchiveSHA256
+		sameMetadata := asset.Digest == "" && asset.Size > 0 && asset.Size == previous.ArchiveSize && !asset.UpdatedAt.IsZero() && asset.UpdatedAt.Equal(previous.AssetUpdatedAt)
 		if sameDigest || sameMetadata {
 			return *previous, nil
 		}
 	}
-	checks, errChecks := read(checksURL, 1<<20)
+	checks, errChecks := readChecks()
 	if errChecks != nil {
 		return Release{}, errChecks
 	}
 	expected := ""
 	for _, line := range strings.Split(string(checks), "\n") {
 		parts := strings.Fields(line)
-		if len(parts) == 2 && parts[1] == name {
+		if len(parts) == 2 && parts[1] == asset.Name {
 			expected = parts[0]
 		}
 	}
 	if !hashPattern.MatchString(expected) {
 		return Release{}, &ReleaseCheckError{Code: "archive_checksum_missing"}
 	}
-	archive, errArchive := read(archiveURL, 256<<20)
+	archive, errArchive := read(asset.URL, 256<<20)
 	if errArchive != nil {
 		return Release{}, errArchive
 	}
 	sum := sha256.Sum256(archive)
 	actual := hex.EncodeToString(sum[:])
-	if actual != expected || (assetDigest != "" && assetDigest != "sha256:"+actual) {
+	if actual != expected || (asset.Digest != "" && asset.Digest != "sha256:"+actual) {
 		return Release{}, &ReleaseCheckError{Code: "archive_checksum_mismatch"}
 	}
 	zipped, errZip := gzip.NewReader(bytes.NewReader(archive))
@@ -192,7 +263,7 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 		if size != header.Size {
 			return Release{}, &ReleaseCheckError{Code: "binary_size_mismatch"}
 		}
-		return Release{Version: version, URL: archiveURL, ArchiveSHA256: actual, SHA256: hex.EncodeToString(hash.Sum(nil)), Size: size, ArchiveSize: assetSize, AssetUpdatedAt: assetUpdatedAt}, nil
+		return Release{Version: version, URL: asset.URL, ArchiveSHA256: actual, SHA256: hex.EncodeToString(hash.Sum(nil)), Size: size, ArchiveSize: asset.Size, AssetUpdatedAt: asset.UpdatedAt}, nil
 	}
 	return Release{}, &ReleaseCheckError{Code: "binary_missing_from_release_archive"}
 }

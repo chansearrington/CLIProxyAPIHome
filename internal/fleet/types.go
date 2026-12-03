@@ -52,13 +52,14 @@ type NodeState struct {
 }
 
 type Release struct {
-	Version        string    `json:"version"`
-	URL            string    `json:"url"`
-	ArchiveSHA256  string    `json:"archive_sha256"`
-	SHA256         string    `json:"sha256"`
-	Size           int64     `json:"size"`
-	ArchiveSize    int64     `json:"archive_size,omitempty"`
-	AssetUpdatedAt time.Time `json:"asset_updated_at,omitzero"`
+	Version        string             `json:"version"`
+	URL            string             `json:"url"`
+	ArchiveSHA256  string             `json:"archive_sha256"`
+	SHA256         string             `json:"sha256"`
+	Size           int64              `json:"size"`
+	ArchiveSize    int64              `json:"archive_size,omitempty"`
+	AssetUpdatedAt time.Time          `json:"asset_updated_at,omitzero"`
+	PlatformAssets map[string]Release `json:"platform_assets,omitempty"`
 }
 
 type Job struct {

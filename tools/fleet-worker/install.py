@@ -9,12 +9,31 @@ import plistlib
 import shutil
 import subprocess
 
+from worker import node_platform
+
+
+def install_systemd(source):
+    config_home = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')
+    units = config_home/'systemd/user'
+    units.mkdir(parents=True, exist_ok=True)
+    label = 'cpa-home-fleet-worker'
+    for suffix in ('.service', '.timer'):
+        name = label+suffix
+        target = units/name
+        shutil.copyfile(source/name, target)
+        target.chmod(0o644)
+    command = ['systemctl', '--user']
+    subprocess.run(command+['daemon-reload'], check=True)
+    subprocess.run(command+['enable', '--now', label+'.timer'], check=True)
+    return label+'.timer'
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host',required=True)
     parser.add_argument('--agent',choices=['moxy','hyper','lara','chip'])
     args=parser.parse_args()
+    linux = node_platform().startswith('linux/')
     source=Path(__file__).resolve().parent
     root=Path.home()/'.openclaw/services/cpa-home-fleet-worker'
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -39,6 +58,10 @@ def main():
     settings_file=root/'settings.json'
     settings_file.write_text(json.dumps(settings,indent=2)+'\n');settings_file.chmod(0o600)
     state=Path(settings['state_dir']);state.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if linux:
+        label = install_systemd(source)
+        print(json.dumps({'installed':label,'bundle':identity,'home':args.host,'agent':args.agent}))
+        return
     # Resolve the node's existing CLI/runtime paths once; launchd does not run a login shell.
     runtime_paths=[]
     for tool in ['openclaw','node']:

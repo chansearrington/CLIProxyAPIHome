@@ -77,8 +77,7 @@
 # matches FROM_SHA256 (the common shape of a retry after a prior rollback of the SAME upgrade
 # attempt) it is reused as-is; only a genuinely mismatched `.bak` aborts (reason=backup_exists_mismatch).
 #
-# The service is NEVER unloaded/stopped/bootout -- only `launchctl kickstart -k`, in place, both
-# on the way up and (if needed) on the way back down.
+# Restart in place on both platforms; never unload or disable the node service.
 set -eu
 
 # ---------------------------------------------------------------------------------------------
@@ -125,7 +124,56 @@ require() {
 
 sha256_of() {
   # $1 = path; prints the sha256 hex digest to stdout
-  shasum -a 256 "$1" | cut -d' ' -f1
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+restart_node() {
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+    timeout 15s "$SYSTEMCTL" --user restart cpa-home-node.service
+  else
+    "$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LABEL"
+  fi
+}
+
+stamp_restart() {
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+    RESTART_AT=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+    RESTART_AT_LEDGER=$(printf '%s' "$RESTART_AT" | tr 'T' ' ' | tr -d 'Z')
+  else
+    RESTART_EPOCH=$(date -u +%s)
+    RESTART_AT=$(date -u -r "$RESTART_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
+    RESTART_AT_LEDGER=$(date -u -r "$RESTART_EPOCH" '+%Y-%m-%d %H:%M:%S')
+  fi
+}
+
+node_ready() {
+  if [ "$FLEET_NODE_SYSTEMD" != 1 ]; then
+    "$CURL" -s -m 2 "$HEALTH_URL" 2>/dev/null | grep -q '"ready":true'
+    return $?
+  fi
+  "$SYSTEMCTL" --user is-active --quiet cpa-home-node.service || return 1
+  main_pid=$("$SYSTEMCTL" --user show -p MainPID --value cpa-home-node.service) || return 1
+  case "$main_pid" in ''|0|*[!0-9]*) return 1 ;; esac
+  health=$("$CURL" -fs -m 2 --max-filesize 65536 "$HEALTH_URL" 2>/dev/null) || return 1
+  # For a wrapper-led unit, use the ready CPA child only if the wrapper owns the unit.
+  pid=$(printf '%s' "$health" | python3 -c '
+import json, sys
+status = json.load(sys.stdin)
+main_pid = int(sys.argv[1])
+if status.get("ready") is not True:
+    sys.exit(1)
+pid = status.get("cpa_pid", main_pid)
+if "cpa_pid" in status and status.get("supervisor_pid") != main_pid:
+    sys.exit(1)
+if type(pid) is not int or pid <= 0:
+    sys.exit(1)
+print(pid)
+' "$main_pid" 2>/dev/null) || return 1
+  [ "$(sha256_of "/proc/$pid/exe" 2>/dev/null)" = "$1" ]
 }
 
 poll_ready() {
@@ -137,7 +185,7 @@ poll_ready() {
   while [ "$i" -lt "$iters" ]; do
     sleep "$POLL_INTERVAL_S"
     i=$((i + 1))
-    if "$CURL" -s -m 2 "$HEALTH_URL" 2>/dev/null | grep -q '"ready":true'; then
+    if node_ready "$1"; then
       POLL_ELAPSED_S=$((i * POLL_INTERVAL_S))
       return 0
     fi
@@ -219,17 +267,25 @@ do_rollback() {
   [ "$bak_sha" = "$FROM_SHA256" ] || rollback_unsafe "backup_sha_mismatch"
 
   echo "== rollback: restoring $FROM_VERSION from backup (trigger: $trigger)"
-  cp -p "$bak" cli-proxy-api
-  chmod 0700 cli-proxy-api
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+    # Linux does not allow overwriting a running executable; swap its directory entry.
+    restore=$(mktemp .cli-proxy-api.restore.XXXXXX) || rollback_unsafe "restore_temp_failed"
+    if ! cp -p "$bak" "$restore" || ! chmod 0700 "$restore" ||
+       [ "$(sha256_of "$restore")" != "$FROM_SHA256" ] || ! mv -f "$restore" cli-proxy-api; then
+      rm -f "$restore"
+      rollback_unsafe "restore_copy_verify_failed"
+    fi
+  else
+    cp -p "$bak" cli-proxy-api
+    chmod 0700 cli-proxy-api
+  fi
   restore_sha=$(sha256_of cli-proxy-api)
   [ "$restore_sha" = "$FROM_SHA256" ] || rollback_unsafe "restore_copy_verify_failed"
 
-  RESTART_EPOCH=$(date -u +%s)
-  RESTART_AT=$(date -u -r "$RESTART_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
-  RESTART_AT_LEDGER=$(date -u -r "$RESTART_EPOCH" '+%Y-%m-%d %H:%M:%S')
+  stamp_restart
   echo "RESTART_AT=$RESTART_AT (rollback restart)"
   echo "RESTART_AT_LEDGER=$RESTART_AT_LEDGER"
-  if ! "$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LABEL"; then
+  if ! restart_node; then
     # MUST-2: a kickstart failure here previously died silently under set -e (no RESULT, no
     # further handling). It has the same practical effect as a not-ready poll (the FROM binary
     # is on disk but not confirmed running) -- report it via the same contract.
@@ -242,7 +298,7 @@ do_rollback() {
     exit 5
   fi
 
-  if poll_ready; then
+  if poll_ready "$FROM_SHA256"; then
     echo "== rollback verify (after ${POLL_ELAPSED_S}s): ready"
     MANIFEST_TS="$RESTART_AT"
     MANIFEST_OUTCOME="rolled_back"
@@ -282,6 +338,8 @@ require TO_COMMIT "${TO_COMMIT:-}"
 : "${SOURCE:=github.com/router-for-me/CLIProxyAPI release v$TO_VERSION, verified against upstream checksums.txt}"
 : "${REASON:=core upgrade from $FROM_VERSION to $TO_VERSION}"
 : "${LAUNCHCTL:=launchctl}"
+: "${SYSTEMCTL:=systemctl}"
+: "${FLEET_NODE_SYSTEMD:=0}"
 : "${CURL:=curl}"
 : "${ROLLBACK_ONLY:=0}"
 : "${ROLLBACK_TRIGGER:=external_completion_check_failed}"
@@ -308,6 +366,11 @@ if [ "$ROLLBACK_ONLY" = "1" ]; then
   [ -f cli-proxy-api ] || abort rollback_only_live_missing
   live_sha=$(sha256_of cli-proxy-api)
   [ "$live_sha" = "$TO_SHA256" ] || abort rollback_only_live_not_to_version
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ] && [ "$live_sha" = "$FROM_SHA256" ] && node_ready "$FROM_SHA256"; then
+    stamp_restart
+    emit_result "ROLLED_BACK node_version=$FROM_VERSION restart_at=$RESTART_AT"
+    exit 3
+  fi
   # do_rollback()'s rollback_unsafe() path (backup_missing/backup_sha_mismatch, both possible
   # before do_rollback() computes its own RESTART_AT) reads the global $RESTART_AT. In the normal
   # upgrade flow that is always already set by "step 4 restart in place" (this invocation's own
@@ -386,23 +449,27 @@ fi
 echo "== step 3 install"
 chmod 0700 "$NEW_PATH"
 mv -f "$NEW_PATH" cli-proxy-api
-shasum -a 256 cli-proxy-api | cut -c1-16
-stat -f "%Sp %z" cli-proxy-api || true
+if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+  sha256_of cli-proxy-api | cut -c1-16
+else
+  shasum -a 256 cli-proxy-api | cut -c1-16
+  stat -f "%Sp %z" cli-proxy-api || true
+fi
 
 # ---------------------------------------------------------------------------------------------
 # step: RESTART_AT capture + launchctl kickstart -k
 # ---------------------------------------------------------------------------------------------
 
 echo "== step 4 restart in place"
-RESTART_EPOCH=$(date -u +%s)
-RESTART_AT=$(date -u -r "$RESTART_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
-RESTART_AT_LEDGER=$(date -u -r "$RESTART_EPOCH" '+%Y-%m-%d %H:%M:%S')
+stamp_restart
 echo "RESTART_AT=$RESTART_AT"
 echo "RESTART_AT_LEDGER=$RESTART_AT_LEDGER"
 # MUST-1: record stdout.log's size BEFORE this restart so the banner check below only ever
 # searches bytes THIS restart wrote -- a leftover banner from an earlier attempt must not count.
-PRE_KICKSTART_LOG_SIZE=$(stat -f "%z" stdout.log 2>/dev/null || echo 0)
-if ! "$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LABEL"; then
+if [ "$FLEET_NODE_SYSTEMD" != 1 ]; then
+  PRE_KICKSTART_LOG_SIZE=$(stat -f "%z" stdout.log 2>/dev/null || echo 0)
+fi
+if ! restart_node; then
   # MUST-2: a kickstart failure here previously died silently under set -e (no RESULT, no
   # rollback). Treat it exactly like a not-ready poll -- attempt the rollback.
   echo "kickstart failed" >&2
@@ -413,7 +480,7 @@ fi
 # step: healthz poll -> not-ready is now a ROLLBACK trigger, not a shrug
 # ---------------------------------------------------------------------------------------------
 
-if poll_ready; then
+if poll_ready "$TO_SHA256"; then
   echo "== step 5 verify (after ${POLL_ELAPSED_S}s): ready"
 else
   echo "== step 5 verify (after ${POLL_ELAPSED_S}s): NOT ready"
@@ -427,22 +494,24 @@ fi
 
 # MUST-1: scoped to only the bytes stdout.log gained since THIS restart's kickstart -- a banner
 # left over from an earlier attempt at TO_VERSION must not satisfy this check.
-banner_ok=0
-if [ -f stdout.log ]; then
-  if tail -c "+$((PRE_KICKSTART_LOG_SIZE + 1))" stdout.log 2>/dev/null | grep -q "Version: $TO_VERSION"; then
-    banner_ok=1
+if [ "$FLEET_NODE_SYSTEMD" != 1 ]; then
+  banner_ok=0
+  if [ -f stdout.log ]; then
+    if tail -c "+$((PRE_KICKSTART_LOG_SIZE + 1))" stdout.log 2>/dev/null | grep -q "Version: $TO_VERSION"; then
+      banner_ok=1
+    fi
+    tail -c "+$((PRE_KICKSTART_LOG_SIZE + 1))" stdout.log 2>/dev/null | grep -c "Version: $TO_VERSION" | sed 's/^/banner lines (since restart): /' || true
   fi
-  tail -c "+$((PRE_KICKSTART_LOG_SIZE + 1))" stdout.log 2>/dev/null | grep -c "Version: $TO_VERSION" | sed 's/^/banner lines (since restart): /' || true
-fi
-if [ "$banner_ok" != "1" ]; then
-  do_rollback "banner_mismatch"
-fi
+  if [ "$banner_ok" != "1" ]; then
+    do_rollback "banner_mismatch"
+  fi
 
 # ---------------------------------------------------------------------------------------------
 # step: launchctl print (informational)
 # ---------------------------------------------------------------------------------------------
 
-"$LAUNCHCTL" print "gui/$(id -u)/$LABEL" 2>/dev/null | grep -E "state = |pid = " | head -2 || true
+  "$LAUNCHCTL" print "gui/$(id -u)/$LABEL" 2>/dev/null | grep -E "state = |pid = " | head -2 || true
+fi
 
 # ---------------------------------------------------------------------------------------------
 # step: manifest update (core_upgrade + core_upgrade_history)

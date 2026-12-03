@@ -8,6 +8,7 @@ import logging
 import os
 import time
 from pathlib import Path
+import platform
 import re
 import socket
 import ssl
@@ -63,6 +64,16 @@ def rpc(settings, command, payload):
                 stream.close()
 
 
+def node_platform():
+    system = platform.system()
+    machine = platform.machine()
+    if system == 'Darwin' and machine == 'arm64':
+        return 'darwin/arm64'
+    if system == 'Linux' and machine in ('aarch64', 'arm64', 'x86_64', 'amd64'):
+        return 'linux/arm64' if machine in ('aarch64', 'arm64') else 'linux/amd64'
+    raise WorkerError('unsupported_worker_platform')
+
+
 def inventory(settings):
     root = Path(settings['service_root']).expanduser()
     path = root/'cli-proxy-api'
@@ -78,7 +89,7 @@ def inventory(settings):
             raise WorkerError('unrecognized_installed_binary')
         version = match[1]
     catalog = catalog_sync.has_catalog_target(Path.home())
-    return {'version': version, 'sha256': digest, 'size': len(data), 'platform': 'darwin/arm64', 'catalog':catalog}
+    return {'version': version, 'sha256': digest, 'size': len(data), 'platform': node_platform(), 'catalog':catalog}
 
 
 def client_key(settings):
@@ -181,7 +192,8 @@ def install_binary(settings, job, state, lease):
     current = inventory(settings)
     release = job['release']
     rollback = job['operation'] == 'rollback'
-    if rollback and current['sha256'] == release['sha256']:
+    linux = current.get('platform', '').startswith('linux/')
+    if rollback and not linux and current['sha256'] == release['sha256']:
         return
     if not rollback and current['sha256'] == release['sha256']:
         manifest=json.loads((root/'install-manifest.json').read_bytes())
@@ -197,6 +209,10 @@ def install_binary(settings, job, state, lease):
         prefix = 'https://github.com/router-for-me/CLIProxyAPI/releases/download/v'+release['version']+'/'
         if not url.startswith(prefix) or not re.fullmatch(r'[a-f0-9]{64}', release['archive_sha256']):
             raise WorkerError('untrusted_release')
+        if linux:
+            suffix = 'aarch64' if current['platform'] == 'linux/arm64' else 'amd64'
+            if url != prefix+'CLIProxyAPI_'+release['version']+'_linux_'+suffix+'.tar.gz':
+                raise WorkerError('release_platform_mismatch')
         archive = state/(release['version']+'.tar.gz')
         if not archive.exists():
             with urllib.request.urlopen(url, timeout=90) as response:
@@ -225,6 +241,8 @@ def install_binary(settings, job, state, lease):
               'TO_VERSION': after['version'], 'TO_SHA256': after['sha256'], 'TO_SIZE': str(after['size']),
               'TO_COMMIT': 'home-verified-release', 'SERVICE_ROOT': str(root), 'NEW_PATH': str(staged),
               'SOURCE': 'cpa-home-fleet', 'REASON': 'home-managed-patch'}
+    if linux:
+        values['FLEET_NODE_SYSTEMD'] = '1'
     if rollback:
         values.update(ROLLBACK_ONLY='1', ROLLBACK_TRIGGER='home-managed-rollback')
     lease.check()

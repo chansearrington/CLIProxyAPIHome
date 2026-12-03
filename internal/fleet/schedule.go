@@ -316,6 +316,15 @@ func startRollout(st *State, release Release, approved bool, now time.Time) {
 	st.Rollout.Window = scheduleWindow(st, now, release.Version, ids, false)
 }
 
+func requiredAssetsAvailable(st *State, release *Release, completed map[string]Inventory) bool {
+	for _, n := range st.Policy.Nodes {
+		if _, done := completed[n.ID]; n.Required && !done && release.forPlatform(st.Nodes[n.ID].Platform) == nil {
+			return false
+		}
+	}
+	return true
+}
+
 func maybeSchedule(st *State, now time.Time) {
 	if !st.Policy.Enabled || !st.Policy.PatchUpdates || st.Latest == nil || st.Active != nil {
 		return
@@ -340,7 +349,7 @@ func maybeSchedule(st *State, now time.Time) {
 			return
 		}
 	}
-	if PatchAllowed(baseline, st.Latest.Version) {
+	if PatchAllowed(baseline, st.Latest.Version) && requiredAssetsAvailable(st, st.Latest, nil) {
 		startRollout(st, *st.Latest, false, now)
 	}
 }
