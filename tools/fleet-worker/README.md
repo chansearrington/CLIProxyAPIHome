@@ -69,6 +69,24 @@ Pause Home policy before manual fleet maintenance. If Home reports an active tas
 finish/reconcile before changing ownership. Keep receipts and binary/config backups; do not reset
 whole configurations or restore old OAuth state. The older MacBook fleet coordinator is retired.
 
+### Downgrading Home to an image without Linux fleet support
+
+The older image rejects Linux inventory and may drop Linux assets when it rewrites fleet state.
+A Linux task left active would block other workers. Before switching the Home image:
+
+1. Save the current fleet policy. Let every active task and pending fleet rollback finish or
+   reconcile on the Linux-capable image. The policy API refuses changes while a task is active.
+2. Pause the fleet policy (`enabled: false`), then remove all Linux entries from its `nodes`
+   list in a separate policy update. Do not revoke their CPA certificates or stop the node services.
+3. Read `GET /v8/management/fleet` again. Confirm the policy is disabled, no Linux node is in
+   policy, and no task or task lease remains (`active` is absent) before switching images.
+
+After rolling forward, let Home check the release again. With the policy still paused, restore
+Linux membership, let the workers report their platforms, and verify the matching
+`latest.platform_assets` before re-enabling upkeep. Release checks repopulate `latest`; they
+never repair an old rollout's pinned payload. If a held rollout lost a required Linux asset,
+keep it held and review a different verified target instead of trying to resume it.
+
 After an enabled Home plan is received, normal polling prunes only top-level release archives
 and completed task receipts. It keeps the two most recently downloaded archives (file modification
 time), plus installed, manifest rollback, Home-accepted and current task before/target versions.

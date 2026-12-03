@@ -131,9 +131,13 @@ sha256_of() {
   fi
 }
 
+node_systemctl() {
+  timeout -k 1s 5s "$SYSTEMCTL" --user "$@" cpa-home-node.service
+}
+
 restart_node() {
   if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
-    timeout 15s "$SYSTEMCTL" --user restart cpa-home-node.service
+    node_systemctl restart
   else
     "$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LABEL"
   fi
@@ -155,8 +159,8 @@ node_ready() {
     "$CURL" -s -m 2 "$HEALTH_URL" 2>/dev/null | grep -q '"ready":true'
     return $?
   fi
-  "$SYSTEMCTL" --user is-active --quiet cpa-home-node.service || return 1
-  main_pid=$("$SYSTEMCTL" --user show -p MainPID --value cpa-home-node.service) || return 1
+  node_systemctl is-active --quiet || return 1
+  main_pid=$(node_systemctl show -p MainPID --value) || return 1
   case "$main_pid" in ''|0|*[!0-9]*) return 1 ;; esac
   health=$("$CURL" -fs -m 2 --max-filesize 65536 "$HEALTH_URL" 2>/dev/null) || return 1
   # For a wrapper-led unit, use the ready CPA child only if the wrapper owns the unit.
@@ -173,10 +177,26 @@ if type(pid) is not int or pid <= 0:
     sys.exit(1)
 print(pid)
 ' "$main_pid" 2>/dev/null) || return 1
-  [ "$(sha256_of "/proc/$pid/exe" 2>/dev/null)" = "$1" ]
+  [ "$(timeout -k 1s 5s sha256sum "/proc/$pid/exe" 2>/dev/null | cut -d' ' -f1)" = "$1" ]
 }
 
 poll_ready() {
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+    started=$(date +%s)
+    POLL_ELAPSED_S=0
+    while [ "$POLL_ELAPSED_S" -lt "$READY_TIMEOUT_S" ]; do
+      if node_ready "$1"; then
+        POLL_ELAPSED_S=$(( $(date +%s) - started ))
+        [ "$POLL_ELAPSED_S" -le "$READY_TIMEOUT_S" ]
+        return $?
+      fi
+      POLL_ELAPSED_S=$(( $(date +%s) - started ))
+      [ "$POLL_ELAPSED_S" -lt "$READY_TIMEOUT_S" ] || break
+      sleep "$POLL_INTERVAL_S"
+      POLL_ELAPSED_S=$(( $(date +%s) - started ))
+    done
+    return 1
+  fi
   # Polls HEALTH_URL every POLL_INTERVAL_S up to READY_TIMEOUT_S total. Returns 0 if ready was
   # seen, 1 on timeout. Sets POLL_ELAPSED_S either way.
   i=0
@@ -321,6 +341,18 @@ do_rollback() {
 # validate + default
 # ---------------------------------------------------------------------------------------------
 
+: "${FLEET_NODE_SYSTEMD:=0}"
+: "${SYSTEMCTL:=systemctl}"
+: "${CURL:=curl}"
+: "${HEALTH_URL:=http://127.0.0.1:18319/healthz}"
+
+if [ "${1:-}" = --verify-running ]; then
+  [ "$FLEET_NODE_SYSTEMD" = 1 ] && [ "$#" -eq 2 ] && [ -n "$2" ] || abort invalid_running_binary_check
+  node_ready "$2" || abort running_binary_mismatch
+  emit_result READY
+  exit 0
+fi
+
 require FROM_VERSION "${FROM_VERSION:-}"
 require FROM_SHA256 "${FROM_SHA256:-}"
 require FROM_SIZE "${FROM_SIZE:-}"
@@ -331,16 +363,12 @@ require TO_COMMIT "${TO_COMMIT:-}"
 
 : "${SERVICE_ROOT:=$HOME/.openclaw/services/cpa-home-node}"
 : "${LABEL:=ai.openclaw.cpa-home-node}"
-: "${HEALTH_URL:=http://127.0.0.1:18319/healthz}"
 : "${NEW_PATH:=$HOME/cli-proxy-api.$TO_VERSION.new}"
 : "${READY_TIMEOUT_S:=90}"
 : "${POLL_INTERVAL_S:=2}"
 : "${SOURCE:=github.com/router-for-me/CLIProxyAPI release v$TO_VERSION, verified against upstream checksums.txt}"
 : "${REASON:=core upgrade from $FROM_VERSION to $TO_VERSION}"
 : "${LAUNCHCTL:=launchctl}"
-: "${SYSTEMCTL:=systemctl}"
-: "${FLEET_NODE_SYSTEMD:=0}"
-: "${CURL:=curl}"
 : "${ROLLBACK_ONLY:=0}"
 : "${ROLLBACK_TRIGGER:=external_completion_check_failed}"
 

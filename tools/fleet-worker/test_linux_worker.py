@@ -85,8 +85,19 @@ class LinuxSwapTests(unittest.TestCase):
                         TO_VERSION='8.0.30', TO_SHA256=hashlib.sha256(b'new').hexdigest(), TO_SIZE='3',
                         TO_COMMIT='fixture', SERVICE_ROOT=str(self.root), NEW_PATH=str(self.staged),
                         READY_TIMEOUT_S='1', POLL_INTERVAL_S='1')
-        self.command('sleep', '#!/bin/sh\nexit 0\n')
-        self.command('timeout', '#!/bin/sh\nshift\nexec "$@"\n')
+        (self.root/'clock').write_text('0')
+        self.command('date', '''#!/bin/sh
+if [ "$*" = '+%s' ]; then cat clock; else exec /bin/date "$@"; fi
+''')
+        self.command('sleep', '''#!/bin/sh
+next=$(( $(cat clock) + $1 ))
+printf '%s' "$next" > clock
+''')
+        self.command('timeout', '''#!/bin/sh
+printf '%s\\n' "$*" >> timeouts
+case "$1" in -k) shift 3 ;; *) shift ;; esac
+exec "$@"
+''')
         self.command('curl', '''#!/bin/sh
 if [ -f shadow ]; then
   cat shadow
@@ -124,7 +135,7 @@ print(hashlib.sha256(Path(path).read_bytes()).hexdigest(), path)
 
     def swap(self, **overrides):
         result = subprocess.run(['/bin/sh', str(worker.HERE/'upgrade-node-core.sh')],
-                                env=dict(self.env, **overrides), capture_output=True, text=True, timeout=10)
+                                env=dict(self.env, **overrides), capture_output=True, text=True, timeout=30)
         return result.returncode, result.stdout+result.stderr
 
     def test_forward_and_explicit_rollback_use_verified_backup(self):
@@ -152,6 +163,53 @@ print(hashlib.sha256(Path(path).read_bytes()).hexdigest(), path)
         self.assertIn('not_ready_timeout', output)
         self.assertEqual(self.live.read_bytes(), b'old')
         self.assertEqual((self.root/'running').read_bytes(), b'old')
+
+    def test_matching_disk_and_manifest_do_not_attest_an_old_running_binary(self):
+        release = {'version': '8.0.30', 'sha256': self.env['TO_SHA256'], 'size': 3}
+        self.live.write_bytes(b'new')
+        self.manifest.write_text(json.dumps({'core_version': '8.0.30', 'core_sha256': release['sha256']}))
+        (self.root/'shadow').write_text(json.dumps({'ready': True, 'supervisor_pid': 4242, 'cpa_pid': 5151}))
+        running = self.root/'running'
+        running.write_bytes(b'old')
+        settings = {'service_root': str(self.root)}
+        job = {'operation': 'upgrade', 'release': release}
+        with patch.dict(os.environ, self.env), patch.object(worker, 'node_platform', return_value='linux/arm64'), \
+                patch.object(worker.catalog_sync, 'has_catalog_target', return_value=False), \
+                patch.object(worker, 'post_upgrade_probe') as probe:
+            with self.assertRaisesRegex(worker.WorkerError, 'installed_binary_not_running'):
+                worker.install_binary(settings, job, self.root, None)
+            probe.assert_not_called()
+            running.write_bytes(b'new')
+            worker.install_binary(settings, job, self.root, None)
+            probe.assert_called_once_with(settings)
+        self.assertFalse((self.root/'restarts').exists())
+
+    def test_rollback_with_matching_disk_checks_the_running_binary(self):
+        rc, output = self.swap(ROLLBACK_ONLY='1', TO_SHA256=self.env['FROM_SHA256'])
+        self.assertNotEqual(rc, 3, output)
+        (self.root/'running').write_bytes(b'old')
+        rc, output = self.swap(ROLLBACK_ONLY='1', TO_SHA256=self.env['FROM_SHA256'])
+        self.assertEqual(rc, 3, output)
+        self.assertFalse((self.root/'restarts').exists())
+
+    def test_slow_forward_health_probes_leave_time_to_verify_rollback(self):
+        self.command('curl', '''#!/bin/sh
+if [ "$(cat running)" = new ]; then
+  echo probe >> forward-probes
+  next=$(( $(cat clock) + 2 ))
+  printf '%s' "$next" > clock
+  exit 28
+fi
+printf '{"ready":true}\\n'
+''')
+        rc, output = self.swap(READY_TIMEOUT_S='6', POLL_INTERVAL_S='2')
+        self.assertEqual(rc, 3, output)
+        self.assertIn('not_ready_timeout', output)
+        self.assertLessEqual(len((self.root/'forward-probes').read_text().splitlines()), 2, output)
+        self.assertEqual((self.root/'running').read_bytes(), b'old')
+        command_lines = [line for line in (self.root/'timeouts').read_text().splitlines() if '--user' in line]
+        self.assertTrue(command_lines)
+        self.assertTrue(all(line.startswith('-k 1s 5s ') for line in command_lines), command_lines)
 
     def test_corrupt_backup_is_not_installed(self):
         rc, output = self.swap()

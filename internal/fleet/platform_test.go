@@ -27,11 +27,9 @@ func TestRequiredLinuxWorkerWithoutAssetStillReceivesCatalog(t *testing.T) {
 		t.Fatal(errPolicy)
 	}
 	publishRelease(t, s, "8.0.30")
-	mac := inv("8.0.29")
-	mac.Platform = "" // An older worker may omit its platform.
-	plan, errPlan := s.Plan(ctx, testIDs[0], mac)
-	if errPlan != nil || plan.Job == nil || plan.Job.Before.Platform != "darwin/arm64" {
-		t.Fatalf("legacy Mac worker did not receive a catalog job: %+v, %v", plan.Job, errPlan)
+	plan, errPlan := s.Plan(ctx, testIDs[0], inv("8.0.29"))
+	if errPlan != nil || plan.Job == nil || plan.Job.Before.Platform != macPlatform {
+		t.Fatalf("Mac worker did not receive a catalog job: %+v, %v", plan.Job, errPlan)
 	}
 	report(t, s, plan.Job, "success")
 	linux := inv("8.0.29")
@@ -93,7 +91,7 @@ func TestMixedPlatformRolloutPinsEachNodesOwnBinary(t *testing.T) {
 	}
 	linux.Version, linux.SHA256, linux.Size = linuxTarget.Version, linuxTarget.SHA256, linuxTarget.Size
 	plan, errPlan := s.Plan(ctx, testIDs[1], linux)
-	if errPlan != nil || plan.Accepted == nil || plan.Accepted.SHA256 != linuxTarget.SHA256 || len(plan.VerifiedNodes) != 2 {
+	if errPlan != nil || plan.Accepted == nil || plan.Accepted.SHA256 != linuxTarget.SHA256 || len(plan.VerifiedNodes) != 1 || plan.VerifiedNodes[0] != testIDs[1] {
 		t.Fatalf("wrong Linux acceptance: %+v, %v", plan, errPlan)
 	}
 	optional := inv("8.0.29")
@@ -141,9 +139,13 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 		t.Fatal(errJSON)
 	}
 	calls := map[string]int{}
+	retryURL := ""
 	client := &http.Client{Transport: releaseTransport(func(r *http.Request) (*http.Response, error) {
 		url := r.URL.String()
 		calls[url]++
+		if url == retryURL {
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"7200"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
 		body, ok := bodies[url]
 		if !ok {
 			t.Fatalf("unexpected fetch: %s", url)
@@ -154,7 +156,7 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 	if errFetch != nil {
 		t.Fatal(errFetch)
 	}
-	for platform, suffix := range map[string]string{"": "darwin_aarch64", "linux/aarch64": "linux_aarch64"} {
+	for platform, suffix := range map[string]string{macPlatform: "darwin_aarch64", "linux/aarch64": "linux_aarch64"} {
 		asset := release.forPlatform(platform)
 		if asset == nil || asset.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(suffix))) || !strings.HasSuffix(asset.URL, suffix+".tar.gz") {
 			t.Fatalf("%q selected wrong archive: %+v", platform, asset)
@@ -170,4 +172,28 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 	if _, errCached := fetchStableRelease(context.Background(), client, &release); errCached != nil || calls[prefix+"checksums.txt"] != 1 {
 		t.Fatalf("unchanged verified platforms were not both cached: %v", errCached)
 	}
+
+	t.Run("asset rate limit preserves previously verified release", func(t *testing.T) {
+		ctx := context.Background()
+		s, store := fixture(t)
+		publishRelease(t, s, "8.0.29")
+		store.now = store.now.Add(time.Hour)
+		first := store.now
+		retryURL = prefix + "CLIProxyAPI_" + version + "_linux_aarch64.tar.gz"
+		s.FetchRelease = func(ctx context.Context) (Release, error) {
+			return fetchStableRelease(ctx, client, nil)
+		}
+		if errCheck := s.Check(ctx); errCheck != nil {
+			t.Fatal(errCheck)
+		}
+		st, _ := s.Status(ctx)
+		if st.Latest.Version != "8.0.29" || st.CheckError != "rate_limited" || !st.CheckRetryAt.Equal(first.Add(2*time.Hour)) {
+			t.Fatalf("partially fetched release bypassed backoff: latest=%s error=%s retry=%s", st.Latest.Version, st.CheckError, st.CheckRetryAt)
+		}
+		before := calls[releaseAPI]
+		store.now = first.Add(time.Hour)
+		if errCheck := s.Check(ctx); errCheck != nil || calls[releaseAPI] != before {
+			t.Fatalf("release check retried before the Linux asset's deadline: %v", errCheck)
+		}
+	})
 }

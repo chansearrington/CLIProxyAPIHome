@@ -4901,7 +4901,8 @@ Home 已在启动时及每三小时刷新模型定义。维护策略、任务租
 `announcements`、`announcement_error`、`announcement_retry_at`、`announcement_lease` 显示投递状态；
 `postponed_targets` 保存每个待处理目标的延期限制。强制操作的 `force` 和调用方远程地址记入历史，不记录密钥。
 
-暂停补丁升级或整个维护策略时仍检查版本。无需 GitHub token。失败保留上次校验成功的版本，原因包括
+暂停补丁升级或整个维护策略时仍检查版本。无需 GitHub token。下载失败时保留上次校验成功的版本，并按退避时间重试，
+不会用部分下载的结果替换候选版本。错误原因包括
 `rate_limited`、`release_http_403`、`release_network_error`、`invalid_release_json`、
 `archive_checksum_mismatch`；跨主/次版本需要 `release_requires_review`。
 `rate_limit_reset` 显示 GitHub 的实际重置时刻，`check_retry_at` 结合检查间隔、重置后一分钟及
@@ -4985,9 +4986,9 @@ approve 和 hold 都记录调用方远程地址。再次批准相同 held 目标
 节点本地执行器使用已有 RESP/mTLS：`GET fleet-plan <inventory-json>` 和 `RPUSH fleet-status <result-json>`。
 证书绑定身份，不分发管理密钥。支持 catalog、upgrade、rollback，状态为 running、success、failed、blocked；
 租约五分钟。已运行但过期的任务必须原节点对账，不能当成成功；作废未启动任务保留回执。所有必需节点校验通过后
-且各自匹配对应平台的构件后，若轮询者的平台存在已校验构件，则返回该平台的 `accepted_release` 与
-`verified_node_ids`；可选节点不阻止此确认。支持 `darwin/arm64`、`linux/arm64` 和 `linux/amd64`，
-也接受 `linux/aarch64` 和 `linux/x86_64` 别名；未上报且无已记录平台时默认为 `darwin/arm64`。
+且各自匹配对应平台的构件后，返回轮询者平台的 `accepted_release`；`verified_node_ids` 只包含同一平台的必需节点。
+没有同平台的必需节点时不返回这两个字段。支持 `darwin/arm64`、`linux/arm64` 和 `linux/amd64`，
+也接受 `linux/aarch64` 和 `linux/x86_64` 别名；只有 Home 已记录该节点的平台时才可省略 `platform`。
 安装器 `tools/fleet-worker/install.py` 在 macOS 上使用 launchd，在 Linux 上使用 systemd 用户定时器。
 目录同步保留默认模型、回退链、别名和会话选择，不加入私有 Copilot 模型。维护状态仍位于受保护的
 `__home:fleet:` KV 命名空间，通用 RESP KV 不可读写；已有 CPA 命令和任务操作不变，不需要替换 CPA 二进制文件。

@@ -53,6 +53,7 @@ func TestReleaseChecksContinueWhilePausedAndRespectResetAcrossPolicyChanges(t *t
 	if errPolicy := s.SetPolicy(ctx, st.Policy); errPolicy != nil {
 		t.Fatal(errPolicy)
 	}
+	ready(t, s, "8.0.30")
 	reset := store.now.Add(3 * time.Hour)
 	calls := 0
 	s.FetchRelease = func(context.Context) (Release, error) {

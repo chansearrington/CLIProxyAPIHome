@@ -14,6 +14,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -26,7 +27,7 @@ const macPlatform = "darwin/arm64"
 
 func canonicalPlatform(platform string) string {
 	switch platform {
-	case "", macPlatform:
+	case macPlatform:
 		return macPlatform
 	case "linux/arm64", "linux/aarch64":
 		return "linux/arm64"
@@ -43,6 +44,9 @@ func (r *Release) forPlatform(platform string) *Release {
 		return nil
 	}
 	platform = canonicalPlatform(platform)
+	if platform == "" {
+		return nil
+	}
 	asset := r.PlatformAssets[platform]
 	if platform == macPlatform {
 		asset = *r
@@ -151,14 +155,15 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 	}
 	prefix := releasePrefix + release.Tag + "/"
 	checksURL := assets["checksums.txt"].URL
-	var checks []byte
-	var errChecks error
-	readChecks := func() ([]byte, error) {
-		if checks == nil && errChecks == nil {
-			checks, errChecks = read(checksURL, 1<<20)
-		}
-		return checks, errChecks
+	var errAssetRead error
+	readAsset := func(url string, limit int64) ([]byte, error) {
+		data, errRead := read(url, limit)
+		errAssetRead = errRead
+		return data, errRead
 	}
+	readChecks := sync.OnceValues(func() ([]byte, error) {
+		return readAsset(checksURL, 1<<20)
+	})
 	result := Release{Version: version}
 	var firstError error
 	for _, platform := range []struct{ id, suffix string }{
@@ -175,7 +180,11 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 			}
 			continue
 		}
-		verified, errVerify := verifyReleaseAsset(version, asset, previous.forPlatform(platform.id), readChecks, read)
+		verified, errVerify := verifyReleaseAsset(version, asset, previous.forPlatform(platform.id), readChecks, readAsset)
+		if errAssetRead != nil {
+			// A failed download is not evidence that a platform was omitted from the release.
+			return Release{}, errAssetRead
+		}
 		if errVerify != nil {
 			if firstError == nil {
 				firstError = errVerify

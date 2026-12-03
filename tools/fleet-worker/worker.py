@@ -193,12 +193,18 @@ def install_binary(settings, job, state, lease):
     release = job['release']
     rollback = job['operation'] == 'rollback'
     linux = current.get('platform', '').startswith('linux/')
+    command = ['/bin/sh', str(HERE/'upgrade-node-core.sh')]
     if rollback and not linux and current['sha256'] == release['sha256']:
         return
     if not rollback and current['sha256'] == release['sha256']:
         manifest=json.loads((root/'install-manifest.json').read_bytes())
         if manifest.get('core_sha256')!=release['sha256'] or manifest.get('core_version')!=release['version']:
             raise WorkerError('installed_binary_needs_reconciliation')
+        if linux:
+            result = subprocess.run(command+['--verify-running', release['sha256']], cwd=root,
+                                    env=dict(os.environ, FLEET_NODE_SYSTEMD='1'), capture_output=True, timeout=25)
+            if result.returncode != 0:
+                raise WorkerError('installed_binary_not_running')
         post_upgrade_probe(settings)
         return
     if not rollback:
@@ -246,8 +252,9 @@ def install_binary(settings, job, state, lease):
     if rollback:
         values.update(ROLLBACK_ONLY='1', ROLLBACK_TRIGGER='home-managed-rollback')
     lease.check()
-    result = subprocess.run(['/bin/sh', str(HERE/'upgrade-node-core.sh')], env=dict(os.environ, **values),
-                            capture_output=True, text=True, timeout=230)
+    # Allow both Linux readiness deadlines and in-flight probes, under the five-minute lease.
+    result = subprocess.run(command, env=dict(os.environ, **values),
+                            capture_output=True, text=True, timeout=270 if linux else 230)
     expected = 3 if rollback else 0
     if result.returncode != expected:
         raise WorkerError('binary_operation_failed')

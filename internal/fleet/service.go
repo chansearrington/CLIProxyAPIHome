@@ -365,7 +365,7 @@ func registered(policy Policy, id string) bool {
 
 func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) (Plan, error) {
 	plan := Plan{PollSeconds: 60, Status: "disabled"}
-	if !validInventory(inventory) {
+	if inventory.Platform != "" && !validInventory(inventory) {
 		return plan, fmt.Errorf("invalid worker inventory")
 	}
 	metadata := s.Catalog()
@@ -385,6 +385,9 @@ func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) 
 		in := inventory
 		if in.Platform == "" {
 			in.Platform = ns.Platform
+			if !validInventory(in) {
+				return fmt.Errorf("invalid worker inventory")
+			}
 		}
 		in.Platform = canonicalPlatform(in.Platform)
 		platform = in.Platform
@@ -397,11 +400,11 @@ func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) 
 		voidUnstartedJob(st, now)
 		if st.Active != nil {
 			plan.Status = "operation_active"
-			if st.Active.NodeID == nodeID && canonicalPlatform(st.Active.Before.Platform) != in.Platform {
-				plan.Status = "worker_platform_changed"
-				return nil
-			}
 			if st.Active.NodeID == nodeID {
+				if (st.Active.Operation == "upgrade" || st.Active.Operation == "rollback") && canonicalPlatform(st.Active.Before.Platform) != in.Platform {
+					plan.Status = "worker_platform_changed"
+					return nil
+				}
 				job := *st.Active
 				job.Metadata = metadata
 				plan.Job = &job
@@ -449,6 +452,9 @@ func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) 
 		maybeSchedule(st, now)
 		if st.Policy.PatchUpdates {
 			run := st.Rollout
+			if run != nil && run.Phase == "held" && run.Release.forPlatform(in.Platform) == nil {
+				plan.Status = "release_asset_unavailable"
+			}
 			if run != nil && run.Phase == "upgrade" {
 				// Existing unstarted fleet state also receives a window after upgrading Home.
 				if run.Window == nil || run.Window.Closed {
@@ -558,7 +564,9 @@ func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) 
 					ready = false
 					break
 				}
-				verified = append(verified, node.ID)
+				if canonicalPlatform(status.Platform) == platform {
+					verified = append(verified, node.ID)
+				}
 			}
 			if accepted != nil && ready && len(verified) > 0 {
 				release := *accepted
@@ -619,18 +627,21 @@ func (s *Service) Report(ctx context.Context, nodeID string, result Result) erro
 		if result.Status == "success" {
 			in := result.Inventory
 			if in.Platform == "" {
-				in.Platform = job.Before.Platform
+				in.Platform = ns.Platform
 			}
-			if !validInventory(in) || canonicalPlatform(in.Platform) != canonicalPlatform(job.Before.Platform) {
+			if !validInventory(in) {
 				return fmt.Errorf("invalid successful worker inventory")
 			}
+			in.Platform = canonicalPlatform(in.Platform)
 			if job.Operation == "upgrade" || job.Operation == "rollback" {
-				if job.Release == nil || result.Inventory.Version != job.Release.Version || result.Inventory.SHA256 != job.Release.SHA256 || result.Inventory.Size != job.Release.Size {
+				if in.Platform != canonicalPlatform(job.Before.Platform) || job.Release == nil || in.Version != job.Release.Version || in.SHA256 != job.Release.SHA256 || in.Size != job.Release.Size {
 					return fmt.Errorf("installed binary does not match the job")
 				}
 			}
-			in.Platform = canonicalPlatform(in.Platform)
-			ns.Inventory = in
+			// A retained catalog receipt must not overwrite a newer platform report.
+			if job.Operation != "catalog" || ns.Platform == "" || canonicalPlatform(ns.Platform) == in.Platform {
+				ns.Inventory = in
+			}
 			if job.Operation == "catalog" {
 				ns.CatalogHash = job.CatalogHash
 				ns.CatalogAt = now
