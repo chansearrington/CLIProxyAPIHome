@@ -495,7 +495,14 @@ channel group 1 only, no Copilot/Microsoft). CPA 8.0.80 `linux_aarch64` runs as 
 - Every plugin in Home's manifest must ship a `linux/arm64` artifact: CPA exits at startup when
   its platform is missing. Copilot 0.3.7 now lists three artifacts; the plugin fork builds
   arm64 in CI for future releases (PR #4).
-- The node is **not** in fleet policy until Home's Linux support (PR #60) is merged and deployed; upgrade
-  it by hand meanwhile (procedure in the record).
+- **Home is `cpa-home:1.1.10-claude-fleet-464f43a`** (image `f3de5454…`), deployed 2026-12-03 07:30 CT.
+  It is the ws-0062 line plus PR #60 (Linux fleet nodes: per-platform release assets and a systemd worker).
+  The schema is unchanged, so this was an image-only swap. Home was down for 6 s, with no rollback. Image-only rollback:
+  `cpa-home-build/ws0063/docker-compose.old.yml` (97804d6).
+- The RTX is a **required** fleet node (Chanse: "like the minis"), so a failed RTX upgrade holds the
+  rollout. Its worker `cpa-home-fleet-worker.timer` (systemd user timer, 60 s) reports
+  `linux/arm64`. It touches only `~/.openclaw/services/cpa-home-node` and the Claude Code model menu
+  (agreed with the Hype Orchestrator).
+- Hype notices go **only** to the Hype Orchestrator, never straight to lead sessions.
 
 Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).

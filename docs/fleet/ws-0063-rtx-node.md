@@ -1,7 +1,8 @@
 # ws-0063 — Hyper's RTX joins as the sixth CPA Home node (first Linux node)
 
-Status: node live and verified 2026-12-03 08:31 UTC. Claude Code and Codex on the RTX go through it.
-Home's fleet automation does not manage this node yet (see "Upgrades").
+Status: the node has been live and verified since 2026-12-03 08:31 UTC. Claude Code and Codex on the RTX go through it.
+Home 464f43a (Linux fleet support) was deployed at 07:30 CT the same day. The RTX is now a **required** fleet node,
+and its upgrade worker is installed.
 
 ## Chanse's decisions (2026-12-03)
 
@@ -10,6 +11,10 @@ Home's fleet automation does not manage this node yet (see "Upgrades").
 - Copilot plugin: "let it skip". Not possible — see below; an ARM build was added instead.
 - Wire **Claude Code and Codex** on the RTX to the node.
 - Upgrades: **teach Home Linux now** (separate PR, separate announced Home deploy).
+- Later decisions, on review page B5Hnsfc90k:
+  - Deploy as soon as ready, with about 15 minutes' notice to the Hype Orchestrator.
+  - The RTX is **required**, like the minis.
+  - **No rotation** of the six device keys. A masked lookup printed them in full into the working session only; they never left it.
 
 ## The machine
 
@@ -83,18 +88,45 @@ worker). PR #60 (`feat/fleet-linux-nodes`) adds per-platform release assets (dar
 linux_aarch64, linux_amd64, each checksum-verified; a node never gets another platform's binary,
 and a rollout holds if a required node's asset is missing) and a systemd worker
 (`cpa-home-fleet-worker.timer`, 60 s) whose upgrade/rollback verifies the running CPA child's
-`/proc/<pid>/exe` hash. Mac workers and payloads are unchanged. The RTX is deliberately **not**
-in fleet policy `nodes`, so rollouts never touch it. Until PR #60 is merged and deployed, upgrade it by hand: download the
-`linux_aarch64` archive, verify against `checksums.txt`, keep the old binary as
-`cli-proxy-api.<version>.bak`, replace, `systemctl --user restart cpa-home-node`, check
-`/healthz` and Home `/nodes`, and update `install-manifest.json`.
+`/proc/<pid>/exe` hash. Mac workers and payloads are unchanged.
+
+Before the deploy, the systemd upgrade path was rehearsed for real on the RTX:
+1. 8.0.79 → 8.0.80: UPGRADED in 5 s.
+2. Forced rollback: ROLLED_BACK in 13 s.
+3. Upgrade again: UPGRADED in 8 s.
+4. Rerun: ALREADY_CURRENT.
+
+`cli-proxy-api.8.0.79.bak` stays as the rollback copy.
+
+### Home deploy (2026-12-03)
+
+- Image `cpa-home:1.1.10-claude-fleet-464f43a` (`sha256:f3de5454…`). Panel files were mirrored from the live
+  instance. The swap ran detached on the Ark (`cpa-home-build/ws0063/driver.sh`), with an automatic rollback to 97804d6.
+- Order of steps:
+  1. 979 hold.
+  2. Fleet policy paused.
+  3. Swap at 13:30:01Z: Home stopped and the new image started. At 13:30:07Z the migration had completed, the API answered, and 5 nodes were healthy.
+  4. All 6 nodes healthy, panel 200, no error lines.
+  5. Real Sonnet 5.5 and GPT 6.2 Sol requests through both the MacBook and RTX nodes.
+- The first attempt, planned for 04:30 CT, never fired. The wait timer parsed `…Z` with macOS
+  `date -j` as local time. Home was untouched, and the Hype Orchestrator moved the slot to 07:30 CT.
+- Then:
+  - Policy restored, with `rtx` added as `required: true`.
+  - Worker installed with `install.py --host 100.110.133.6` (bundle `e6879f04b9fe5feb`).
+  - First runs: `disabled` while paused, then a catalog job `success`.
+  - Home `/fleet` shows the RTX as `linux/arm64`, 8.0.80, binary sha `94fedf76…`, catalog synced.
+  - Claude Code on the RTX still answered afterwards.
+  - 979 hold released.
+- The worker touches only `~/.openclaw/services/cpa-home-node` and `~/.claude/settings.json`'s model menu.
+  It never touches Docker, Node, pnpm, the Supabase CLI, system packages or `~/hype-ci-work`. This was agreed with the Hype Orchestrator.
+  CPA upgrades happen only in Home's announced 02:00 CT windows.
 
 ## Rollback
 
 - On the RTX: `systemctl --user disable --now cpa-home-node`; move (do not delete)
   `~/.openclaw/services/cpa-home-node`, `~/.cli-proxy-api` and the unit file aside; restore the
   Claude settings backup; delete `~/.codex/config.toml` and `~/.claude/bin/cpa-home-key.sh`.
-- In Home: `DELETE /api-keys` for id 12; remove the linux/arm64 entry from the plugin artifacts
+- In Home: remove `rtx` from fleet policy `nodes` first; `systemctl --user disable --now cpa-home-fleet-worker.timer`; `DELETE /api-keys` for id 12; remove the linux/arm64 entry from the plugin artifacts
   list (only after the RTX node is stopped). The node record has no tested revoke path (same as
   the MacBook).
 
