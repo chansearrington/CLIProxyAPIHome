@@ -35,8 +35,10 @@ Home numbered the key 12 because ids 7–11 were used by earlier, now-deleted ke
 ### Linux-specific changes
 
 - **Readiness port check.** The wrapper checked port ownership with `/usr/sbin/lsof`. On Linux
-  it now uses `/usr/bin/ss -Hltnp 'sport = :PORT'` and reads `pid=N`. agent-os PR #878; tests
-  14/14 on macOS and on the RTX. The deployed file equals the PR (sha256 `60ed268f…`).
+  it now uses `/usr/bin/ss -Hltnp 'sport = :PORT'` and reads `pid=N`, failing closed when a row
+  hides its owner (another user's socket) or no listener covers `127.0.0.1` (the probe address).
+  agent-os PR #878, merged `f6ff9d87` after two review rounds; tests 14/14 on the RTX. The
+  deployed file equals the merged one (sha256 `0cf141e2…`).
 - **Copilot plugin for linux/arm64.** CPA **exits at startup** when Home's plugin manifest has no
   artifact for its platform (`ERR plugin cliproxyapi-copilot: artifact not found for linux/arm64`),
   so "let it skip" is not possible on CPA 8.0.80. v0.3.7 was built natively on the RTX
@@ -45,9 +47,9 @@ Home numbered the key 12 because ids 7–11 were used by earlier, now-deleted ke
   `5e6e680c…e57487`; the downloaded copy re-verified), and added as a third entry to
   `plugins.configs.cliproxyapi-copilot.store.install.artifacts` (PUT on that path only; the
   linux/amd64 and darwin/arm64 entries are byte-identical). All five existing nodes stayed
-  healthy with `reported_ok`. Future releases build it in CI: plugin fork PR #4
-  (`build-linux-arm64` on `ubuntu-24.04-arm`). **Until that merges, a Copilot plugin version bump
-  without a linux_arm64 asset will stop the RTX node from starting.**
+  healthy with `reported_ok`. Future releases build it in CI: plugin fork PR #4, merged
+  `cdc8d53` (`build-linux-arm64` on `ubuntu-24.04-arm` in both PR checks and releases). Any plugin
+  added to Home later must also ship a linux/arm64 artifact, or the RTX node will not start.
 
 ## Claude Code and Codex on the RTX
 

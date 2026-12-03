@@ -494,8 +494,8 @@ channel group 1 only, no Copilot/Microsoft). CPA 8.0.80 `linux_aarch64` runs as 
 CLI still needs `omarchy install ai cli codex` (sudo).
 
 - Every plugin in Home's manifest must ship a `linux/arm64` artifact: CPA exits at startup when
-  its platform is missing. Copilot 0.3.7 now lists three artifacts; plugin fork PR #4 builds
-  arm64 in CI for future releases.
+  its platform is missing. Copilot 0.3.7 now lists three artifacts; the plugin fork builds
+  arm64 in CI for future releases (PR #4).
 - The node is **not** in fleet policy until Home's Linux support (PR #60) is merged and deployed; upgrade
   it by hand meanwhile (procedure in the record).
 
