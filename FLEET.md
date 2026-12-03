@@ -189,8 +189,13 @@ The pre-existing deployed runtime's credential-reload fencing gap is not fixed b
   (Home `/fleet` and `/nodes`, read 2026-10-26 02:00 UTC). Home's automatic patch rollout carried them there
   from 8.0.29 (ws-0030, ws-0031); the last hand-verified restart-in-place rollout (8.0.29) passed each node's
   native Claude/Codex/Copilot completions, protected-key fences and Home usage attribution.
-- Shared Claude order is Chip Outlook (13), Character8201 (12), Gmail (11), HypeSports (10), 82 (9), Chip (8), Developer (7), Moxy (6), Lara (5), The Vanderblooms (4), Hyper Rally (3), Hotmail (2); Microsoft (1)
-  remains Chanse-only emergency fallback. All six keys and five nodes selected Hyper Rally in the ws-0025
+- Shared Claude order is automatic: the decision-979 apply job (`/boot/config/plugins/dynamix/auto979.cron`,
+  every 5 minutes) puts accounts with weekly room first, soonest renewal first, then full accounts, then active
+  holdouts from `fleet-jobs/979.json`, then the reserve (Gmail). Read the live order from the job log
+  (`fleet-jobs/979-apply.jsonl`) or `GET /credentials`; do not hand-edit priorities, which the job reverts. To keep
+  an account low until a date, set a holdout `until` in `979.json` under `979.lock` (Moxy, 2026-12-02, until its
+  12-04 renewal). Microsoft (1) remains Chanse-only emergency fallback; it is signed out and Chanse chose
+  (2026-12-02) to leave it that way. All six keys and five nodes selected Hyper Rally in the ws-0025
   routing proof while higher-priority accounts were unavailable; native Opus also passed.
   Earlier proofs selected Moxy (ws-0017), Developer (ws-0016) and Lara (ws-0015).
   Eleven shared Claude accounts and the private Microsoft fallback are in CodexBar with
