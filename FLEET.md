@@ -483,3 +483,20 @@ dedupe key and its sparse pending index. Deployed 2026-11-19 with the leads paus
   - The MacBook is an optional node with no `optional_window`, so it does not auto-upgrade.
 - Full-size rehearsals must never copy or delete a DB-sized file on `/mnt/cache` while Home is live. That caused
   relay errors on 11-19 at 20:16Z.
+
+## December 3: Hyper's RTX, the first Linux node (ws-0063)
+
+`hyper@hypers-rtx` (Omarchy Linux, **aarch64**, Tailscale `100.93.222.50`) is the sixth node:
+Home node `695d7cc4-3138-4c50-94e7-e07c71782bad` "Hyper’s RTX", client key **12** (user Hyper,
+channel group 1 only, no Copilot/Microsoft). CPA 8.0.80 `linux_aarch64` runs as the systemd
+**user** unit `cpa-home-node.service` (linger on, journald logs) with the same wrapper and ports
+(18317/18319) as the Macs. Claude Code on the RTX goes through it; Codex is configured but its
+CLI still needs `omarchy install ai cli codex` (sudo).
+
+- Every plugin in Home's manifest must ship a `linux/arm64` artifact: CPA exits at startup when
+  its platform is missing. Copilot 0.3.7 now lists three artifacts; plugin fork PR #4 builds
+  arm64 in CI for future releases.
+- The node is **not** in fleet policy until Home's Linux support (PR #60) is merged and deployed; upgrade
+  it by hand meanwhile (procedure in the record).
+
+Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
