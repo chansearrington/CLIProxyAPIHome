@@ -483,3 +483,26 @@ dedupe key and its sparse pending index. Deployed 2026-11-19 with the leads paus
   - The MacBook is an optional node with no `optional_window`, so it does not auto-upgrade.
 - Full-size rehearsals must never copy or delete a DB-sized file on `/mnt/cache` while Home is live. That caused
   relay errors on 11-19 at 20:16Z.
+
+## December 3: Hyper's RTX, the first Linux node (ws-0063)
+
+`hyper@hypers-rtx` (Omarchy Linux, **aarch64**, Tailscale `100.93.222.50`) is the sixth node:
+Home node `695d7cc4-3138-4c50-94e7-e07c71782bad` "Hyper’s RTX", client key **12** (user Hyper,
+channel group 1 only, no Copilot/Microsoft). CPA 8.0.80 `linux_aarch64` runs as the systemd
+**user** unit `cpa-home-node.service` (linger on, journald logs) with the same wrapper and ports
+(18317/18319) as the Macs. Claude Code and Codex on the RTX go through it.
+
+- Every plugin in Home's manifest must ship a `linux/arm64` artifact: CPA exits at startup when
+  its platform is missing. Copilot 0.3.7 now lists three artifacts; the plugin fork builds
+  arm64 in CI for future releases (PR #4).
+- **Home is `cpa-home:1.1.10-claude-fleet-464f43a`** (image `f3de5454…`), deployed 2026-12-03 07:30 CT.
+  It is the ws-0062 line plus PR #60 (Linux fleet nodes: per-platform release assets and a systemd worker).
+  The schema is unchanged, so this was an image-only swap. Home was down for 6 s, with no rollback. Image-only rollback:
+  `cpa-home-build/ws0063/docker-compose.old.yml` (97804d6).
+- The RTX is a **required** fleet node (Chanse: "like the minis"), so a failed RTX upgrade holds the
+  rollout. Its worker `cpa-home-fleet-worker.timer` (systemd user timer, 60 s) reports
+  `linux/arm64`. It touches only `~/.openclaw/services/cpa-home-node` and the Claude Code model menu
+  (agreed with the Hype Orchestrator).
+- Hype notices go **only** to the Hype Orchestrator, never straight to lead sessions.
+
+Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
