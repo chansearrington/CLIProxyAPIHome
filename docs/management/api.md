@@ -4919,8 +4919,10 @@ masked scheme/host means unchanged, preserving its full path without reschedulin
 and the caller's remote address (never the key itself) in history.
 
 `check_error: "release_requires_review"` means the latest stable release is outside the current
-major/minor patch line. If a download fails, Home keeps the previous verified release and applies
-backoff instead of publishing a partial download as the candidate. Safe cause codes include
+major/minor patch line. Home checks macOS arm64 and platforms already reported by nodes in
+`policy.nodes`. If a download fails, Home keeps the previous verified release and applies
+backoff. The optional `check_progress` field caches assets already verified for the interrupted
+check so a retry can reuse them. It is not an upgrade candidate. Safe cause codes include
 `rate_limited`, `release_http_403`, `release_network_error`,
 `invalid_release_json`, and `archive_checksum_mismatch`. `rate_limit_reset` is GitHub's reset
 instant, when provided; `check_retry_at` is Home's earliest retry (at least the configured check

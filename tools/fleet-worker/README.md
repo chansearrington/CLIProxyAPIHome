@@ -74,18 +74,24 @@ whole configurations or restore old OAuth state. The older MacBook fleet coordin
 The older image rejects Linux inventory and may drop Linux assets when it rewrites fleet state.
 A Linux task left active would block other workers. Before switching the Home image:
 
-1. Save the current fleet policy. Let every active task and pending fleet rollback finish or
-   reconcile on the Linux-capable image. The policy API refuses changes while a task is active.
-2. Pause the fleet policy (`enabled: false`), then remove all Linux entries from its `nodes`
-   list in a separate policy update. Do not revoke their CPA certificates or stop the node services.
-3. Read `GET /v8/management/fleet` again. Confirm the policy is disabled, no Linux node is in
-   policy, and no task or task lease remains (`active` is absent) before switching images.
+1. Save the current fleet policy. Before pausing it, make sure there is no rollout, or its phase
+   is `complete` or `held`. For an in-progress upgrade, including a gap between tasks, call
+   `POST /v8/management/fleet/releases/:version/hold` and confirm phase `held`, or let the rollout
+   complete. A rollback cannot enter `held`; finish or reconcile it on the Linux-capable image
+   and resolve the rollout before continuing. Wait for any active task to finish or reconcile;
+   the policy API refuses changes while one is active.
+2. Pause the fleet policy (`enabled: false`).
+3. Remove all Linux entries from the policy's `nodes` list in a separate update. Do not revoke
+   their CPA certificates or stop the node services.
+4. Read `GET /v8/management/fleet` again. Confirm the rollout phase is safe, the policy is
+   disabled, no Linux node is in policy, and no task or task lease remains (`active` is absent).
+   Only then switch images.
 
-After rolling forward, let Home check the release again. With the policy still paused, restore
-Linux membership, let the workers report their platforms, and verify the matching
-`latest.platform_assets` before re-enabling upkeep. Release checks repopulate `latest`; they
-never repair an old rollout's pinned payload. If a held rollout lost a required Linux asset,
-keep it held and review a different verified target instead of trying to resume it.
+After rolling forward, restore Linux membership with the policy still paused and let the workers
+report their platforms. Wait for a release check and verify the matching `latest.platform_assets`
+before re-enabling upkeep. Release checks repopulate `latest`; they never repair an old rollout's
+pinned payload. If a held rollout lost a required Linux asset, keep it held and review a different
+verified target instead of trying to resume it.
 
 After an enabled Home plan is received, normal polling prunes only top-level release archives
 and completed task receipts. It keeps the two most recently downloaded archives (file modification

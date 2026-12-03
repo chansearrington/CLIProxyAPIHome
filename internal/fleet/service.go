@@ -38,7 +38,7 @@ func New(store Store) *Service {
 		if errState != nil {
 			return Release{}, errState
 		}
-		return fetchStableRelease(ctx, &http.Client{Timeout: 2 * time.Minute}, st.Latest)
+		return fetchPolicyRelease(ctx, &http.Client{Timeout: 2 * time.Minute}, st)
 	}
 	return s
 }
@@ -391,6 +391,10 @@ func (s *Service) Plan(ctx context.Context, nodeID string, inventory Inventory) 
 		}
 		in.Platform = canonicalPlatform(in.Platform)
 		platform = in.Platform
+		if canonicalPlatform(ns.Platform) != platform {
+			ns.CatalogHash = ""
+			ns.CatalogAt = time.Time{}
+		}
 		ns.Inventory = in
 		ns.SeenAt = now
 		st.Nodes[nodeID] = ns
@@ -642,7 +646,7 @@ func (s *Service) Report(ctx context.Context, nodeID string, result Result) erro
 			if job.Operation != "catalog" || ns.Platform == "" || canonicalPlatform(ns.Platform) == in.Platform {
 				ns.Inventory = in
 			}
-			if job.Operation == "catalog" {
+			if job.Operation == "catalog" && canonicalPlatform(job.Before.Platform) == canonicalPlatform(ns.Platform) {
 				ns.CatalogHash = job.CatalogHash
 				ns.CatalogAt = now
 			}
@@ -775,10 +779,14 @@ func (s *Service) checkRelease(ctx context.Context) error {
 		return errLease
 	}
 	release, errFetch := s.FetchRelease(ctx)
+	verified := versionPattern.MatchString(release.Version) && (release.forPlatform(macPlatform) != nil || release.forPlatform("linux/arm64") != nil || release.forPlatform("linux/amd64") != nil)
 	return s.change(ctx, func(st *State, now time.Time) error {
 		st.LastCheck = now
 		st.CheckLease = time.Time{}
 		if errFetch != nil {
+			if verified {
+				st.CheckProgress = &release
+			}
 			st.CheckError = "release_check_failed"
 			st.RateLimitReset = time.Time{}
 			st.CheckRetryAt = now.Add(time.Duration(st.Policy.IntervalSeconds) * time.Second)
@@ -798,12 +806,13 @@ func (s *Service) checkRelease(ctx context.Context) error {
 			}
 			return nil
 		}
-		if !versionPattern.MatchString(release.Version) || (release.forPlatform(macPlatform) == nil && release.forPlatform("linux/arm64") == nil && release.forPlatform("linux/amd64") == nil) {
+		if !verified {
 			st.CheckError = "invalid_stable_release"
 			st.CheckRetryAt = now.Add(time.Duration(st.Policy.IntervalSeconds) * time.Second)
 			return nil
 		}
 		st.Latest = &release
+		st.CheckProgress = nil
 		st.CheckError = ""
 		st.CheckRetryAt = time.Time{}
 		st.RateLimitReset = time.Time{}

@@ -150,6 +150,7 @@ type State struct {
 	Active           *Job                 `json:"active,omitempty"`
 	Rollout          *Rollout             `json:"rollout,omitempty"`
 	Latest           *Release             `json:"latest,omitempty"`
+	CheckProgress    *Release             `json:"check_progress,omitempty"`
 	Accepted         *Release             `json:"accepted_release,omitempty"`
 	LastCheck        time.Time            `json:"last_check"`
 	CheckLease       time.Time            `json:"check_lease"`

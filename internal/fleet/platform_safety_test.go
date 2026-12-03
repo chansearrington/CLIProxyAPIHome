@@ -72,7 +72,7 @@ func TestPlatformMustBeReportedOnceBeforeScheduling(t *testing.T) {
 }
 
 func TestCatalogJobCanReconcileAcrossAPlatformChange(t *testing.T) {
-	s, _ := fixture(t)
+	s, store := fixture(t)
 	ctx := context.Background()
 	st, _ := s.Status(ctx)
 	st.Policy.CatalogSync = true
@@ -84,32 +84,85 @@ func TestCatalogJobCanReconcileAcrossAPlatformChange(t *testing.T) {
 	if errPlan != nil || first.Job == nil || first.Job.Operation != "catalog" {
 		t.Fatalf("missing catalog job: %+v, %v", first, errPlan)
 	}
+	report(t, s, first.Job, "success")
+	store.now = store.now.Add(time.Hour)
+	first, errPlan = s.Plan(ctx, testIDs[0], mac)
+	if errPlan != nil || first.Job == nil || first.Job.Operation != "catalog" {
+		t.Fatalf("missing second Mac catalog job: %+v, %v", first, errPlan)
+	}
 	linux := mac
 	linux.Platform = "linux/aarch64"
 	resumed, errPlan := s.Plan(ctx, testIDs[0], linux)
 	if errPlan != nil || resumed.Job == nil || resumed.Job.ID != first.Job.ID || resumed.Job.Token != first.Job.Token {
 		t.Fatalf("platform change blocked catalog reconciliation: %+v, %v", resumed, errPlan)
 	}
-	if errReport := s.Report(ctx, testIDs[0], Result{ID: first.Job.ID, Token: first.Job.Token, Status: "success", Inventory: linux}); errReport != nil {
+	st, _ = s.Status(ctx)
+	beforeReport := st.Nodes[testIDs[0]]
+	if errReport := s.Report(ctx, testIDs[0], Result{ID: first.Job.ID, Token: first.Job.Token, Status: "success", Inventory: mac}); errReport != nil {
 		t.Fatal(errReport)
 	}
 	st, _ = s.Status(ctx)
-	if st.Active != nil || st.Nodes[testIDs[0]].Platform != "linux/arm64" {
+	afterReport := st.Nodes[testIDs[0]]
+	if st.Active != nil || afterReport.Platform != "linux/arm64" {
 		t.Fatal("catalog receipt did not release lease or retain the new platform")
+	}
+	next, errPlan := s.Plan(ctx, testIDs[0], linux)
+	if beforeReport.CatalogHash != "" || !beforeReport.CatalogAt.IsZero() || afterReport.CatalogHash != "" || !afterReport.CatalogAt.IsZero() ||
+		errPlan != nil || next.Job == nil || next.Job.Operation != "catalog" || next.Job.ID == first.Job.ID {
+		t.Fatalf("previous platform's catalog receipt prevented a new catalog job: %+v, %v", next, errPlan)
 	}
 }
 
 func TestLegacyStateCanRefreshLatestWithoutReplacingHeldPin(t *testing.T) {
 	s, store := fixture(t)
 	ctx := context.Background()
-	legacy := candidate("8.0.30")
-	linux := inv("8.0.29")
+	version := "8.0.30"
+	mixedRelease := func(version string) Release {
+		mac, linux := candidate(version), candidate(version)
+		linux.SHA256 = strings.Repeat("d", 64)
+		mac.PlatformAssets = map[string]Release{"linux/arm64": linux}
+		return mac
+	}
+	mac, linux := inv("8.0.29"), inv("8.0.29")
 	linux.Platform = "linux/arm64"
-	if errChange := s.change(ctx, func(st *State, now time.Time) error {
-		st.Latest = &legacy
-		st.Rollout = &Rollout{Release: legacy, Phase: "held"}
-		st.Nodes[testIDs[0]] = NodeState{Inventory: inv("8.0.29"), SeenAt: now}
-		st.Nodes[testIDs[1]] = NodeState{Inventory: linux, SeenAt: now}
+	known := []Inventory{mac, linux}
+	for i, inventory := range known {
+		if _, errPlan := s.Plan(ctx, testIDs[i], inventory); errPlan != nil {
+			t.Fatal(errPlan)
+		}
+	}
+	fresh := mixedRelease(version)
+	s.FetchRelease = func(context.Context) (Release, error) { return fresh, nil }
+	if errCheck := s.Check(ctx); errCheck != nil {
+		t.Fatal(errCheck)
+	}
+	if _, errPlan := s.Plan(ctx, testIDs[0], mac); errPlan != nil {
+		t.Fatal(errPlan)
+	}
+	st, _ := s.Status(ctx)
+	if st.Rollout == nil || st.Rollout.Phase != "upgrade" || st.Active != nil {
+		t.Fatal("fixture must have an upgrade in progress between jobs")
+	}
+	if errHold := s.Review(ctx, version, false); errHold != nil {
+		t.Fatal(errHold)
+	}
+	st, _ = s.Status(ctx)
+	if st.Rollout.Phase != "held" || st.Active != nil {
+		t.Fatal("upgrade not held before downgrade")
+	}
+	policy := st.Policy
+	policy.Enabled = false
+	if errPause := s.SetPolicy(ctx, policy); errPause != nil {
+		t.Fatal(errPause)
+	}
+	macOnly := policy
+	macOnly.Nodes = []NodePolicy{policy.Nodes[0], policy.Nodes[2]}
+	if errRemove := s.SetPolicy(ctx, macOnly); errRemove != nil {
+		t.Fatal(errRemove)
+	}
+	if errChange := s.change(ctx, func(st *State, _ time.Time) error {
+		st.Latest.PlatformAssets = nil
+		st.Rollout.Release.PlatformAssets = nil
 		return nil
 	}); errChange != nil {
 		t.Fatal(errChange)
@@ -118,12 +171,17 @@ func TestLegacyStateCanRefreshLatestWithoutReplacingHeldPin(t *testing.T) {
 		t.Fatal("fixture does not match the previous image's schema-1 release shape")
 	}
 	s = New(store)
+	s.Announce = func(context.Context, string, Notice) error { return nil }
 	st, errStatus := s.Status(ctx)
 	if errStatus != nil || st.Schema != 1 || st.Latest.forPlatform(macPlatform) == nil || st.Latest.forPlatform(linux.Platform) != nil {
 		t.Fatalf("failed to read old state without inventing a Linux asset: %+v, %v", st.Latest, errStatus)
 	}
-	fresh := legacy
-	fresh.PlatformAssets = map[string]Release{"linux/arm64": candidate(legacy.Version)}
+	if st.Policy.Enabled || registered(st.Policy, testIDs[1]) || st.Active != nil || st.Rollout.Phase != "held" {
+		t.Fatal("downgrade preconditions did not survive the old-image rewrite")
+	}
+	if errRestore := s.SetPolicy(ctx, policy); errRestore != nil {
+		t.Fatal(errRestore)
+	}
 	s.FetchRelease = func(context.Context) (Release, error) { return fresh, nil }
 	if errCheck := s.Check(ctx); errCheck != nil {
 		t.Fatal(errCheck)
@@ -132,11 +190,40 @@ func TestLegacyStateCanRefreshLatestWithoutReplacingHeldPin(t *testing.T) {
 	if st.Latest.forPlatform(linux.Platform) == nil || st.Rollout.Release.forPlatform(linux.Platform) != nil {
 		t.Fatal("release check did not refresh latest or rewrote the held rollout pin")
 	}
-	if errReview := s.Review(ctx, legacy.Version, true); errReview == nil {
+	policy.Enabled = true
+	if errEnable := s.SetPolicy(ctx, policy); errEnable != nil {
+		t.Fatal(errEnable)
+	}
+	if errReview := s.Review(ctx, version, true); errReview == nil {
 		t.Fatal("approved a held rollout with a stripped Linux pin")
 	}
 	plan, errPlan := s.Plan(ctx, testIDs[1], linux)
 	if errPlan != nil || plan.Job != nil || plan.Status != "release_asset_unavailable" {
 		t.Fatalf("held rollout did not fail safely: %+v, %v", plan, errPlan)
+	}
+	if plan, errPlan = s.Plan(ctx, testIDs[0], mac); errPlan != nil || plan.Job != nil || plan.Status != "current" {
+		t.Fatalf("held pin incorrectly blocked the Mac: %+v, %v", plan, errPlan)
+	}
+
+	fresh = mixedRelease("8.0.31")
+	if errCheck := s.Check(ctx); errCheck != nil {
+		t.Fatal(errCheck)
+	}
+	if errReview := s.Review(ctx, fresh.Version, true); errReview != nil {
+		t.Fatal(errReview)
+	}
+	st, _ = s.Status(ctx)
+	advanceWindow(t, s, st.Rollout.Window)
+	for i, inventory := range known {
+		plan, errPlan := s.Plan(ctx, testIDs[i], inventory)
+		asset := fresh.forPlatform(inventory.Platform)
+		if errPlan != nil || plan.Job == nil || plan.Job.Release == nil || plan.Job.Release.Version != asset.Version || plan.Job.Release.SHA256 != asset.SHA256 {
+			t.Fatalf("wrong platform asset after recovery: %+v, %v", plan, errPlan)
+		}
+		report(t, s, plan.Job, "success")
+	}
+	st, _ = s.Status(ctx)
+	if st.Rollout.Phase != "complete" || st.Active != nil {
+		t.Fatal("replacement rollout did not complete")
 	}
 }

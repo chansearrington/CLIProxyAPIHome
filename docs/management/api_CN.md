@@ -4901,8 +4901,9 @@ Home 已在启动时及每三小时刷新模型定义。维护策略、任务租
 `announcements`、`announcement_error`、`announcement_retry_at`、`announcement_lease` 显示投递状态；
 `postponed_targets` 保存每个待处理目标的延期限制。强制操作的 `force` 和调用方远程地址记入历史，不记录密钥。
 
-暂停补丁升级或整个维护策略时仍检查版本。无需 GitHub token。下载失败时保留上次校验成功的版本，并按退避时间重试，
-不会用部分下载的结果替换候选版本。错误原因包括
+暂停补丁升级或整个维护策略时仍检查版本。无需 GitHub token。Home 检查 macOS arm64 及 `policy.nodes` 中节点已上报的平台。
+下载失败时保留上次校验成功的版本，并按退避时间重试。可选的 `check_progress` 字段缓存本次已校验的构件，
+重试时可复用，但不能将其用作升级候选版本。错误原因包括
 `rate_limited`、`release_http_403`、`release_network_error`、`invalid_release_json`、
 `archive_checksum_mismatch`；跨主/次版本需要 `release_requires_review`。
 `rate_limit_reset` 显示 GitHub 的实际重置时刻，`check_retry_at` 结合检查间隔、重置后一分钟及

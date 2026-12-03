@@ -152,7 +152,7 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
 	})}
-	release, errFetch := fetchStableRelease(context.Background(), client, nil)
+	release, errFetch := fetchStableRelease(context.Background(), client, nil, "linux/arm64", "linux/amd64")
 	if errFetch != nil {
 		t.Fatal(errFetch)
 	}
@@ -169,7 +169,7 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 	if errJSON != nil {
 		t.Fatal(errJSON)
 	}
-	if _, errCached := fetchStableRelease(context.Background(), client, &release); errCached != nil || calls[prefix+"checksums.txt"] != 1 {
+	if _, errCached := fetchStableRelease(context.Background(), client, &release, "linux/arm64"); errCached != nil || calls[prefix+"checksums.txt"] != 1 {
 		t.Fatalf("unchanged verified platforms were not both cached: %v", errCached)
 	}
 
@@ -177,11 +177,31 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 		ctx := context.Background()
 		s, store := fixture(t)
 		publishRelease(t, s, "8.0.29")
+		linux := inv("8.0.29")
+		linux.Platform = "linux/arm64"
+		if _, errPlan := s.Plan(ctx, testIDs[1], linux); errPlan != nil {
+			t.Fatal(errPlan)
+		}
+		if errChange := s.change(ctx, func(st *State, _ time.Time) error {
+			st.Nodes["00000000-0000-4000-8000-000000000004"] = NodeState{Inventory: Inventory{Platform: "linux/amd64"}}
+			return nil
+		}); errChange != nil {
+			t.Fatal(errChange)
+		}
+		bodies[releaseAPI], errJSON = json.Marshal(map[string]any{"tag_name": "v" + version, "assets": assets})
+		if errJSON != nil {
+			t.Fatal(errJSON)
+		}
 		store.now = store.now.Add(time.Hour)
 		first := store.now
-		retryURL = prefix + "CLIProxyAPI_" + version + "_linux_aarch64.tar.gz"
+		retryURL = assets[2].URL // Linux arm64.
+		amd64Downloads := calls[assets[3].URL]
 		s.FetchRelease = func(ctx context.Context) (Release, error) {
-			return fetchStableRelease(ctx, client, nil)
+			st, errStatus := s.Status(ctx)
+			if errStatus != nil {
+				return Release{}, errStatus
+			}
+			return fetchPolicyRelease(ctx, client, st)
 		}
 		if errCheck := s.Check(ctx); errCheck != nil {
 			t.Fatal(errCheck)
@@ -190,10 +210,27 @@ func TestReleaseVerifiesEachPlatformIndependently(t *testing.T) {
 		if st.Latest.Version != "8.0.29" || st.CheckError != "rate_limited" || !st.CheckRetryAt.Equal(first.Add(2*time.Hour)) {
 			t.Fatalf("partially fetched release bypassed backoff: latest=%s error=%s retry=%s", st.Latest.Version, st.CheckError, st.CheckRetryAt)
 		}
+		if st.CheckProgress.forPlatform(macPlatform) == nil || st.CheckProgress.forPlatform(linux.Platform) != nil {
+			t.Fatal("Linux download failure discarded verified Mac progress or saved unverified Linux progress")
+		}
+		if errReview := s.Review(ctx, version, true); errReview == nil {
+			t.Fatal("partial check progress was treated as a schedulable candidate")
+		}
 		before := calls[releaseAPI]
 		store.now = first.Add(time.Hour)
 		if errCheck := s.Check(ctx); errCheck != nil || calls[releaseAPI] != before {
 			t.Fatalf("release check retried before the Linux asset's deadline: %v", errCheck)
+		}
+		macDownloads := calls[assets[1].URL]
+		retryURL = ""
+		store.now = first.Add(2 * time.Hour)
+		if errCheck := s.Check(ctx); errCheck != nil {
+			t.Fatal(errCheck)
+		}
+		st, _ = s.Status(ctx)
+		if st.Latest.Version != version || st.Latest.forPlatform(linux.Platform) == nil || st.CheckProgress != nil ||
+			calls[assets[1].URL] != macDownloads || calls[assets[3].URL] != amd64Downloads {
+			t.Fatal("retry missed the saved Mac work or fetched an unregistered platform")
 		}
 	})
 }

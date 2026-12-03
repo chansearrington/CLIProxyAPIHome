@@ -22,7 +22,7 @@
 #   LABEL          default ai.openclaw.cpa-home-node
 #   HEALTH_URL     default http://127.0.0.1:18319/healthz
 #   NEW_PATH       default $HOME/cli-proxy-api.$TO_VERSION.new
-#   READY_TIMEOUT_S default 90 (bound for BOTH the forward poll and the rollback poll)
+#   READY_TIMEOUT_S default 90 on macOS, 65 on Linux (per direction)
 #   POLL_INTERVAL_S default 2  (not part of the plan's required list; exists only so the test
 #                    suite can shrink the wait -- default reproduces the original ~2s cadence)
 #   SOURCE, REASON  free-text strings recorded in the manifest; sane defaults if unset
@@ -137,7 +137,7 @@ node_systemctl() {
 
 restart_node() {
   if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
-    node_systemctl restart
+    timeout -k 1s 45s "$SYSTEMCTL" --user restart cpa-home-node.service
   else
     "$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LABEL"
   fi
@@ -364,7 +364,11 @@ require TO_COMMIT "${TO_COMMIT:-}"
 : "${SERVICE_ROOT:=$HOME/.openclaw/services/cpa-home-node}"
 : "${LABEL:=ai.openclaw.cpa-home-node}"
 : "${NEW_PATH:=$HOME/cli-proxy-api.$TO_VERSION.new}"
-: "${READY_TIMEOUT_S:=90}"
+if [ "$FLEET_NODE_SYSTEMD" = 1 ]; then
+  : "${READY_TIMEOUT_S:=65}"
+else
+  : "${READY_TIMEOUT_S:=90}"
+fi
 : "${POLL_INTERVAL_S:=2}"
 : "${SOURCE:=github.com/router-for-me/CLIProxyAPI release v$TO_VERSION, verified against upstream checksums.txt}"
 : "${REASON:=core upgrade from $FROM_VERSION to $TO_VERSION}"
@@ -430,6 +434,9 @@ echo "== pre"
 [ -f cli-proxy-api ] || abort live_binary_missing
 live_sha=$(sha256_of cli-proxy-api)
 if [ "$live_sha" = "$TO_SHA256" ]; then
+  if [ "$FLEET_NODE_SYSTEMD" = 1 ] && ! node_ready "$TO_SHA256"; then
+    abort running_binary_mismatch
+  fi
   # SHOULD-2 (coordinator review round 2): NEW_PATH can still be sitting here -- an orchestrator
   # that placed the staged binary unconditionally before this run (or one still running an older,
   # pre-round-2 build) leaves it behind, since this branch exits before the staged-sha check below

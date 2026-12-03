@@ -252,9 +252,9 @@ def install_binary(settings, job, state, lease):
     if rollback:
         values.update(ROLLBACK_ONLY='1', ROLLBACK_TRIGGER='home-managed-rollback')
     lease.check()
-    # Allow both Linux readiness deadlines and in-flight probes, under the five-minute lease.
+    # Two Linux directions: 46s restart + 65s ready + up to 20s current probe each.
     result = subprocess.run(command, env=dict(os.environ, **values),
-                            capture_output=True, text=True, timeout=270 if linux else 230)
+                            capture_output=True, text=True, timeout=285 if linux else 230)
     expected = 3 if rollback else 0
     if result.returncode != expected:
         raise WorkerError('binary_operation_failed')

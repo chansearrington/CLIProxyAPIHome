@@ -95,7 +95,12 @@ printf '%s' "$next" > clock
 ''')
         self.command('timeout', '''#!/bin/sh
 printf '%s\\n' "$*" >> timeouts
-case "$1" in -k) shift 3 ;; *) shift ;; esac
+case "$1" in -k) limit=$3; shift 3 ;; *) limit=$1; shift ;; esac
+if [ "${3:-}" = restart ] && [ -f restart-delay ]; then
+  delay=$(cat restart-delay)
+  [ "$delay" -le "${limit%s}" ] || exit 124
+  sleep "$delay"
+fi
 exec "$@"
 ''')
         self.command('curl', '''#!/bin/sh
@@ -149,6 +154,27 @@ print(hashlib.sha256(Path(path).read_bytes()).hexdigest(), path)
         self.assertEqual(self.live.read_bytes(), b'old')
         self.assertEqual((self.root/'running').read_bytes(), b'old')
         self.assertEqual((self.root/'restarts').read_text().splitlines(), ['restart', 'restart'])
+
+    def test_shell_noop_checks_running_binary_before_claiming_already_current(self):
+        self.live.write_bytes(b'new')
+        (self.root/'running').write_bytes(b'old')
+        rc, output = self.swap()
+        self.assertEqual(rc, 2, output)
+        self.assertIn('running_binary_mismatch', output)
+        self.assertTrue(self.staged.is_file())
+        (self.root/'running').write_bytes(b'new')
+        rc, output = self.swap()
+        self.assertEqual(rc, 0, output)
+        self.assertIn('ALREADY_CURRENT', output)
+        self.assertFalse(self.staged.exists())
+        self.assertFalse((self.root/'restarts').exists())
+
+    def test_graceful_twelve_second_restart_does_not_time_out(self):
+        (self.root/'restart-delay').write_text('12')
+        rc, output = self.swap()
+        self.assertEqual(rc, 0, output)
+        self.assertEqual((self.root/'clock').read_text(), '12')
+        self.assertEqual((self.root/'running').read_bytes(), b'new')
 
     def test_shadow_worker_verifies_cpa_child_not_systemd_main_pid(self):
         (self.root/'shadow').write_text(json.dumps({'ready': True, 'supervisor_pid': 4242, 'cpa_pid': 5151}))
@@ -209,7 +235,9 @@ printf '{"ready":true}\\n'
         self.assertEqual((self.root/'running').read_bytes(), b'old')
         command_lines = [line for line in (self.root/'timeouts').read_text().splitlines() if '--user' in line]
         self.assertTrue(command_lines)
-        self.assertTrue(all(line.startswith('-k 1s 5s ') for line in command_lines), command_lines)
+        for line in command_lines:
+            duration = '45s' if '--user restart ' in line else '5s'
+            self.assertTrue(line.startswith(f'-k 1s {duration} '), line)
 
     def test_corrupt_backup_is_not_installed(self):
         rc, output = self.swap()

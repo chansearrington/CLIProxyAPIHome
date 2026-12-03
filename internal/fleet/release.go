@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,7 +103,19 @@ func FetchStableRelease(ctx context.Context) (Release, error) {
 	return fetchStableRelease(ctx, &http.Client{Timeout: 2 * time.Minute}, nil)
 }
 
-func fetchStableRelease(ctx context.Context, client *http.Client, previous *Release) (Release, error) {
+func fetchPolicyRelease(ctx context.Context, client *http.Client, st State) (Release, error) {
+	platforms := make([]string, 0, len(st.Policy.Nodes))
+	for _, node := range st.Policy.Nodes {
+		platforms = append(platforms, canonicalPlatform(st.Nodes[node.ID].Platform))
+	}
+	previous := st.Latest
+	if st.CheckProgress != nil {
+		previous = st.CheckProgress
+	}
+	return fetchStableRelease(ctx, client, previous, platforms...)
+}
+
+func fetchStableRelease(ctx context.Context, client *http.Client, previous *Release, platforms ...string) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel() // Keep the whole fetch inside the shared three-minute lease.
 	read := func(url string, limit int64) ([]byte, error) {
@@ -169,6 +182,9 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 	for _, platform := range []struct{ id, suffix string }{
 		{macPlatform, "darwin_aarch64"}, {"linux/arm64", "linux_aarch64"}, {"linux/amd64", "linux_amd64"},
 	} {
+		if platform.id != macPlatform && !slices.Contains(platforms, platform.id) {
+			continue
+		}
 		name := "CLIProxyAPI_" + version + "_" + platform.suffix + ".tar.gz"
 		asset, ok := assets[name]
 		if !ok {
@@ -183,7 +199,7 @@ func fetchStableRelease(ctx context.Context, client *http.Client, previous *Rele
 		verified, errVerify := verifyReleaseAsset(version, asset, previous.forPlatform(platform.id), readChecks, readAsset)
 		if errAssetRead != nil {
 			// A failed download is not evidence that a platform was omitted from the release.
-			return Release{}, errAssetRead
+			return result, errAssetRead
 		}
 		if errVerify != nil {
 			if firstError == nil {
