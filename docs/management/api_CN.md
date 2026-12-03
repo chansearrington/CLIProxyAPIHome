@@ -4890,14 +4890,20 @@ Home 已在启动时及每三小时刷新模型定义。维护策略、任务租
 返回 `policy`、`nodes`、已校验的 `latest`、`last_check`、`check_error`、`check_retry_at`、
 `rate_limit_reset`、`active`、`rollout`、`history`。任务令牌与模型目录元数据被隐藏；
 `policy.announcement_url` 仅显示协议和主机。PUT 若与已存地址的遮蔽形式相同，则视为未修改，保留完整地址且不重排窗口。
-`rollout.release` 固定为已公告的精确版本及校验值，不随 `latest` 改变。独立的 `accepted_release`
-保存上次已完成的必需节点目标，而非新排队的版本；执行器确认仍要求当前必需节点实际二进制匹配。
+`latest`、`rollout.release` 和 `accepted_release` 保留现有的 macOS arm64 顶层构件字段；
+可选的 `platform_assets` 对象以 `linux/arm64` 和 `linux/amd64` 为键，记录各自通过校验的 Linux 构件。
+缺失或未通过校验的构件不会列出，未验证 macOS 构件时其顶层构件字段为空。
+`rollout.release` 固定已公告版本的各平台构件，不随 `latest` 改变；`accepted_release` 保存上次完成的必需节点目标。
+必需节点没有适用的已校验构件时不开始新发布（`release_asset_unavailable`）；可选节点缺少构件时不升级。
+无论哪种情况都不会改用其他平台的压缩包。
 `rollout.window` 包含 `id`、`window_start`、有序 `nodes`、`announced_at`、`started_at`、
 `reminder`、`closed`；`optional_windows` 保存可选节点各自的窗口。
 `announcements`、`announcement_error`、`announcement_retry_at`、`announcement_lease` 显示投递状态；
 `postponed_targets` 保存每个待处理目标的延期限制。强制操作的 `force` 和调用方远程地址记入历史，不记录密钥。
 
-暂停补丁升级或整个维护策略时仍检查版本。无需 GitHub token。失败保留上次校验成功的版本，原因包括
+暂停补丁升级或整个维护策略时仍检查版本。无需 GitHub token。Home 检查 macOS arm64 及 `policy.nodes` 中节点已上报的平台。
+下载失败时保留上次校验成功的版本，并按退避时间重试。可选的 `check_progress` 字段缓存本次已校验的构件，
+重试时可复用，但不能将其用作升级候选版本。错误原因包括
 `rate_limited`、`release_http_403`、`release_network_error`、`invalid_release_json`、
 `archive_checksum_mismatch`；跨主/次版本需要 `release_requires_review`。
 `rate_limit_reset` 显示 GitHub 的实际重置时刻，`check_retry_at` 结合检查间隔、重置后一分钟及
@@ -4981,6 +4987,9 @@ approve 和 hold 都记录调用方远程地址。再次批准相同 held 目标
 节点本地执行器使用已有 RESP/mTLS：`GET fleet-plan <inventory-json>` 和 `RPUSH fleet-status <result-json>`。
 证书绑定身份，不分发管理密钥。支持 catalog、upgrade、rollback，状态为 running、success、failed、blocked；
 租约五分钟。已运行但过期的任务必须原节点对账，不能当成成功；作废未启动任务保留回执。所有必需节点校验通过后
-返回 accepted_release、verified_node_ids；可选节点不阻止此确认。平台 darwin/arm64，安装器 tools/fleet-worker/install.py。
+且各自匹配对应平台的构件后，返回轮询者平台的 `accepted_release`；`verified_node_ids` 只包含同一平台的必需节点。
+没有同平台的必需节点时不返回这两个字段。支持 `darwin/arm64`、`linux/arm64` 和 `linux/amd64`，
+也接受 `linux/aarch64` 和 `linux/x86_64` 别名；只有 Home 已记录该节点的平台时才可省略 `platform`。
+安装器 `tools/fleet-worker/install.py` 在 macOS 上使用 launchd，在 Linux 上使用 systemd 用户定时器。
 目录同步保留默认模型、回退链、别名和会话选择，不加入私有 Copilot 模型。维护状态仍位于受保护的
 `__home:fleet:` KV 命名空间，通用 RESP KV 不可读写；已有 CPA 命令和任务操作不变，不需要替换 CPA 二进制文件。

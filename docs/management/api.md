@@ -4919,8 +4919,11 @@ masked scheme/host means unchanged, preserving its full path without reschedulin
 and the caller's remote address (never the key itself) in history.
 
 `check_error: "release_requires_review"` means the latest stable release is outside the current
-major/minor patch line. Network/verification failures retain the previous verified release. Safe
-cause codes include `rate_limited`, `release_http_403`, `release_network_error`,
+major/minor patch line. Home checks macOS arm64 and platforms already reported by nodes in
+`policy.nodes`. If a download fails, Home keeps the previous verified release and applies
+backoff. The optional `check_progress` field caches assets already verified for the interrupted
+check so a retry can reuse them. It is not an upgrade candidate. Safe cause codes include
+`rate_limited`, `release_http_403`, `release_network_error`,
 `invalid_release_json`, and `archive_checksum_mismatch`. `rate_limit_reset` is GitHub's reset
 instant, when provided; `check_retry_at` is Home's earliest retry (at least the configured check
 interval, and at least the reset plus one minute or `Retry-After`, capped at six hours).
@@ -4931,10 +4934,15 @@ are compared instead; missing metadata forces verification. `latest.archive_size
 `latest.asset_updated_at` persist that Home-only cache metadata and are not sent to workers. Release checks continue while patch updates or fleet maintenance are paused;
 no GitHub token is required. Offline or unregistered executors cannot be mistaken for proof.
 
-`rollout.release` is the exact verified artifact pinned to the announced target, independent of
-later `latest` discoveries. State `accepted_release` retains the last completed required target,
-independent of a newer pending rollout. Worker attestations still require matching current
-required-node binaries. `rollout.window` contains `id`, `window_start`, ordered node IDs in
+`latest`, `rollout.release` and `accepted_release` keep the existing top-level macOS arm64
+artifact fields. The optional `platform_assets` object contains independently verified Linux
+artifacts under `linux/arm64` and `linux/amd64`. Missing or unverified assets are not listed;
+if no macOS asset was verified, its top-level artifact fields are empty. `rollout.release` pins
+all verified artifacts for the announced version, independent of later `latest` discoveries.
+State `accepted_release` retains the last completed required target. A required node without a
+verified asset blocks a new rollout (`release_asset_unavailable`); an optional node without its
+asset receives no upgrade. Neither case falls back to an archive for another platform.
+`rollout.window` contains `id`, `window_start`, ordered node IDs in
 `nodes`, `announced_at`, `started_at`, `reminder` and `closed`. `rollout.optional_windows` maps
 optional node IDs to their own windows. `announcements` is the durable pending delivery queue;
 `announcement_error`, `announcement_retry_at`, and `announcement_lease` show delivery health.
@@ -5110,10 +5118,13 @@ A node-local executor uses the existing RESP/mTLS listener and certificate files
 receives the Management secret and cannot select another node ID:
 
 - `GET fleet-plan <inventory-json>` reports `version`, executable `sha256`/`size`, `platform`
-  (`darwin/arm64` in this first adapter), and whether its local OpenClaw catalog is supported.
+  (`darwin/arm64`, `linux/arm64` or `linux/amd64`), and whether a local catalog target is supported.
+  `linux/aarch64` and `linux/x86_64` are accepted aliases. A worker may omit `platform` only after
+  Home has recorded it. An explicit unsupported platform is rejected.
   Home returns `enabled`, `poll_seconds`, `status` and at most one typed `job` for that certificate.
-  When all required inventories match the verified release, it also returns `accepted_release`
-  and `verified_node_ids`, allowing enrollment tools to retain Home-attested artifact pins.
+  Once all required inventories match their own platform's verified executable, Home returns an
+  `accepted_release` for the polling worker's platform and lists only required workers on that
+  platform in `verified_node_ids`. With no such required workers, neither field is returned.
 - `RPUSH fleet-status <result-json>` acknowledges the exact task ID and private lease token with
   `running`, `success`, `failed` or `blocked`. Successful binary reports must match the verified
   task artifact. Heartbeats renew the five-minute task lease.
@@ -5124,8 +5135,9 @@ reconciles its retained receipt; an unstarted upgrade is voided after both its w
 policy registration, task ownership and lease token are checked independently. Home-only state
 uses the reserved `__home:fleet:` database KV namespace, inaccessible through general RESP KV commands.
 
-The worker installer is `tools/fleet-worker/install.py`. Its launchd job polls for this node's
-work; Home owns the policy, due times, release verification, order and results. Existing CPA
+The worker installer is `tools/fleet-worker/install.py`. A launchd job on macOS or a systemd
+user timer on Linux polls for this node's work; Home owns the policy, due times, release
+verification, order and results. Existing CPA
 binaries continue to use their unchanged RESP commands and payloads. No new CPA core binary is
 required for this additive executor protocol. Home stores fleet state in the existing snapshot-
 backed KV table, so database snapshots retain policy/history without a new schema format.

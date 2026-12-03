@@ -52,13 +52,14 @@ type NodeState struct {
 }
 
 type Release struct {
-	Version        string    `json:"version"`
-	URL            string    `json:"url"`
-	ArchiveSHA256  string    `json:"archive_sha256"`
-	SHA256         string    `json:"sha256"`
-	Size           int64     `json:"size"`
-	ArchiveSize    int64     `json:"archive_size,omitempty"`
-	AssetUpdatedAt time.Time `json:"asset_updated_at,omitzero"`
+	Version        string             `json:"version"`
+	URL            string             `json:"url"`
+	ArchiveSHA256  string             `json:"archive_sha256"`
+	SHA256         string             `json:"sha256"`
+	Size           int64              `json:"size"`
+	ArchiveSize    int64              `json:"archive_size,omitempty"`
+	AssetUpdatedAt time.Time          `json:"asset_updated_at,omitzero"`
+	PlatformAssets map[string]Release `json:"platform_assets,omitempty"`
 }
 
 type Job struct {
@@ -149,6 +150,7 @@ type State struct {
 	Active           *Job                 `json:"active,omitempty"`
 	Rollout          *Rollout             `json:"rollout,omitempty"`
 	Latest           *Release             `json:"latest,omitempty"`
+	CheckProgress    *Release             `json:"check_progress,omitempty"`
 	Accepted         *Release             `json:"accepted_release,omitempty"`
 	LastCheck        time.Time            `json:"last_check"`
 	CheckLease       time.Time            `json:"check_lease"`

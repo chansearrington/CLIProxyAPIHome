@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -324,7 +325,7 @@ func TestReleaseDigestCacheAndSixHourBackoffCap(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	got, errFetch := fetchStableRelease(context.Background(), client, &previous)
-	if errFetch != nil || got != previous || calls != 1 {
+	if errFetch != nil || !reflect.DeepEqual(got, previous) || calls != 1 {
 		t.Fatal("unchanged digest redownloaded archive", calls, errFetch)
 	}
 	digest = strings.Repeat("d", 64)
