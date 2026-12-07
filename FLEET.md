@@ -57,8 +57,9 @@ Unraid server) as the central model router for the agent-os fleet. Everything up
   (ws-0002; its `FORK.md` lists the patches it carries).
 - The four minis run CPA **8.0.80** (SHA-256 `89387aaf…`). Home's announced rollouts moved them to 8.0.79 in the
   2026-11-20 02:00 CT window and to 8.0.80 in the 2026-11-21 window. Both went canary first, finished by 02:04–02:05 CT
-  with `complete_required`, and left every node healthy. The optional MacBook stays on **8.0.69** (`e2d9d0cc…`) because
-  it has no `optional_window`. Read versions from Home's `GET /fleet` `nodes`. On CPA ≤ 8.0.4, adding a new
+  with `complete_required`, and left every node healthy. The optional MacBook has no `optional_window`, so Home never
+  upgrades it; it was upgraded by hand to **8.0.80** on 2026-12-07 00:10 CT with the worker's `upgrade-node-core.sh`
+  (8 s of 503s, no rollback; `.bak` kept for 8.0.69 and 8.0.67). The RTX also runs 8.0.80. Read versions from Home's `GET /fleet` `nodes`. On CPA ≤ 8.0.4, adding a new
   plugin while nodes ran made every node loop on "installed but not loaded" (CPA issue #6225);
   8.0.5+ carries the fix (`bfa5aed`). It is proven by upstream's regression tests, not yet by a
   live plugin add — watch the first one, and if a node still loops, restart it in place. Bumping
@@ -506,3 +507,21 @@ channel group 1 only, no Copilot/Microsoft). CPA 8.0.80 `linux_aarch64` runs as 
 - Hype notices go **only** to the Hype Orchestrator, never straight to lead sessions.
 
 Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
+
+## December 5–7: MacBook relay bursts and follow-ups
+
+- The Hype Orchestrator's relay alarms (Dec 3–5) were all the MacBook node losing Home: a lid-close sleep with
+  Amphetamine running (Dec 5 00:58–01:18 CT, with "Dark Wake Thermal Emergency" sleeps), short network drops
+  (7 s), and a Tailscale self-update that stopped the tunnel for 26 s (Dec 5 21:15 CT). The node then answers an
+  empty 503 at once until it reconnects.
+- Fix built (Chanse approved 2026-12-06), not deployed: CPA fork branch `chansearrington/CLIProxyAPI`
+  `fix/wait-for-home-reconnect` @ `302ba7b`. A previously connected node holds up to 256 requests for up to 30 s
+  for Home to reconnect, without reading their bodies; the rest keep today's 503. Known limit: a fully uploaded
+  HTTP/1 request whose client already left can still be dispatched (documented in a test). It applies cleanly to
+  8.0.80 and 8.1.17. Home only rolls out official releases, so it reaches nodes via an upstream PR, then a release,
+  then Home's reviewed rollout.
+- Upstream CPA is at 8.1.17; Home holds it as `release_requires_review` (a minor-version jump), and every node stays
+  on 8.0.80 until it is reviewed and approved.
+- Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
+- Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
+  to keep all history for now; revisit at about 150 GB.
