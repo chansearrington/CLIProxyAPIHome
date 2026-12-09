@@ -542,3 +542,36 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 9: Home database repair (index pages claimed twice)
+
+- **What broke:** from 2026-12-07 23:57 CT, six index leaf pages in `home.db` were each claimed by two indexes (usage
+  ↔ log, plus one billing index). Tables read cleanly, but most usage and billing inserts failed with "database disk
+  image is malformed" (about 2/s). Requests were still served. Disks reported no errors; the root cause is unknown.
+- **Lost for good:** usage and billing records from 12-07 23:57 CT until the repair. Those writes failed and were never
+  stored. Request logs for that period exist, but without token counts.
+- **Repair:** an in-place REINDEX would have freed the shared pages twice, so the fix was a clean copy built offline
+  while Home kept serving:
+  - frozen snapshot (one read transaction, on disk18);
+  - every row copied into a new file (`INSERT … SELECT … WHERE 1`, so no raw page copies), then all 182 indexes
+    rebuilt from the tables (disk17);
+  - verified with `quick_check` (every page used once), the full integrity check on 56 small tables, and 63/63
+    big-table index entry counts. The full `integrity_check` would have taken days on the HDD array.
+  - Rows newer than the snapshot were added from the live file twice: once ahead of time while Home ran, once
+    with Home stopped. All 22 sign-ins were byte-identical to live.
+- **Outage:** 15:45–15:49 CT, with the fleet paused by the Hype Orchestrator, no rollback, and
+  `RESULT=SWAPPED_OK`. A detached swap script on the Ark (automatic rollback) and a stand-in operator session on
+  `claude-direct` ran it, so nothing depended on CPA during the outage. Acceptance:
+  - 6/6 nodes healthy;
+  - zero "malformed" since the restart;
+  - our own probes through Moxy's mini and the MacBook node answered, and their usage rows were saved.
+- **Kept:** the original file is `data/home.db.damaged-20261209T214500Z` (76 GB, on the cache drive). The snapshot is
+  `/mnt/disk18/cpa-home-repair/snap.db`, and the verified clean copy as swapped is `/mnt/disk17/cpa-home-repair/new.db`.
+  Move the damaged file off the cache drive only in a quiet window, under the two-backups rule; never copy or delete
+  it while Home is busy.
+- **Lessons for large offline SQLite work on the Ark:**
+  - The page cache is churned by other workloads, so warming a file does not hold. Pin a sliding window around the
+    reader with `mlock`, from a `python:3.12-slim` container.
+  - `quick_check` reads backwards, where kernel read-ahead does not help.
+  - `count(*) … INDEXED BY` ignores the index; use `sum(1)`. Scripts are in `/root/repair/` on the Ark.
+- The `idx_usage_pending_token_accounting_v2` tuning index above is retained in the new file.
