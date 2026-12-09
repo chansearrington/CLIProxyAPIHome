@@ -515,13 +515,21 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   (7 s), and a Tailscale self-update that stopped the tunnel for 26 s (Dec 5 21:15 CT). The node then answers an
   empty 503 at once until it reconnects.
 - Fix built (Chanse approved 2026-12-06), not deployed: CPA fork branch `chansearrington/CLIProxyAPI`
-  `fix/wait-for-home-reconnect` @ `302ba7b`. A previously connected node holds up to 256 requests for up to 30 s
+  `fix/home-reconnect-wait` @ `635d579`, submitted upstream as
+  [router-for-me/CLIProxyAPI#8934](https://github.com/router-for-me/CLIProxyAPI/pull/8934). A previously connected node holds up to 256 requests for up to 30 s
   for Home to reconnect, without reading their bodies; the rest keep today's 503. Known limit: a fully uploaded
   HTTP/1 request whose client already left can still be dispatched (documented in a test). It applies cleanly to
   8.0.80 and 8.1.17. Home only rolls out official releases, so it reaches nodes via an upstream PR, then a release,
   then Home's reviewed rollout.
-- Upstream CPA is at 8.1.17; Home holds it as `release_requires_review` (a minor-version jump), and every node stays
-  on 8.0.80 until it is reviewed and approved.
+- Upstream CPA is at 8.1.18; Home holds 8.1.x as `release_requires_review` (a minor-version jump). **Do not approve
+  8.1.x yet:** its built-in Copilot provider takes over from the plugin and does not read the plugin's stored sign-in,
+  so Copilot would break. Every node stays on 8.0.80 until Copilot is moved to the built-in provider.
+- Chanse decided on 2026-12-08 (review page `k0BGEqeGzx`):
+  - Wait about a week (until about 2026-12-15) for upstream to accept #8934. Fleet-built CPA versions
+    (`8.0.80-fleet.N`) get built only if upstream declines or goes quiet. Until then the short 503 bursts continue.
+  - If fleet versions get built, each one publishes automatically once its build and tests pass, with no manual
+    approval. (I recommended a GitHub approval click instead.)
+  - Plan the Copilot move to the built-in provider now, without changing anything live.
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
