@@ -530,6 +530,15 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - If fleet versions get built, each one publishes automatically once its build and tests pass, with no manual
     approval. (I recommended a GitHub approval click instead.)
   - Plan the Copilot move to the built-in provider now, without changing anything live.
+- Copilot decision (Chanse, 2026-12-09, review page `DVSeRFTtjA`): Home's usage shows Copilot was used only through the
+  MacBook node: 550 requests from 09-30 to 11-03, 242 of them failed, plus 4 test requests per mini on 10-08. It has
+  not been used since 2026-11-03. At the 8.1 move, **turn Copilot off**: disable the plugin config and the legacy
+  Copilot credential, and delete neither. If Chanse wants Copilot back later, add the built-in (native) Copilot
+  sign-in to fleet Home (about 1–2 days of work) and have Chanse do one fresh GitHub sign-in. Don't convert the old
+  credential in place. Background: CPA 8.1 prefers its native Copilot executor. Plugin 0.3.7 doesn't declare
+  `executor_auth_providers`, so a Home-side `executor_plugin` override can't keep it in use
+  (CPA 8.1.18 `internal/pluginhost/executor_route.go:211–222`). Upstream Home 1.3.1 isn't a drop-in: schema 21,
+  no fleet updater, no Reconnect, no Copilot quota.
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
