@@ -542,3 +542,22 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 11: GPT 6.3 Astra (temporary model list)
+
+- OpenAI released `gpt-6.3-astra`; all four Codex accounts list it (OpenAI's own Codex model list, read through
+  Home's `/requests/api-call`). The official CPA model list (`router-for-me/models`) does not have it yet, so CPA
+  refused it ("model does not exist").
+- Same route as GPT 6.2 on November 17: Home's `models` config points `catalog` and `codex-catalog` at the fork
+  `chansearrington/models`, branch `fleet` (`84253c5`, rebuilt on upstream `main`). The Codex client entry is OpenAI's own,
+  limited to the keys upstream uses, with reasoning levels low to max. OpenAI also lists `ultra` and `persistent`,
+  which CPA does not know, so they are left out. The general entry clones upstream's `gpt-6.2-astra` in codex-team,
+  codex-plus and codex-pro; it is not in copilot. Set with `PUT /v8/management/config/models`; there was no
+  override before, so the rollback is `DELETE /v8/management/config/models`.
+- Verified the same day: Home lists it, and all six nodes list it and answered a real request on it. Claude Code's
+  `gpt-6.3-astra(high)` and Codex CLI 0.169 (`codex exec -m gpt-6.3-astra`) work through the MacBook node. OpenAI marks
+  the model as needing Codex 0.177.0, so older Codex apps may hide it in their menu, but naming it works.
+- The Claude Code model menu on all six machines has **GPT 6.3 Astra — High · 1M** (`gpt-6.3-astra(high)[1m]`)
+  after the 6.2 Astra row; each `settings.json` has a `.bak-astra63-*` copy. OpenClaw agent menus pick it up through
+  Home's hourly catalog sync.
+- **Revert when upstream adds it:** run the `DELETE` above, then check that Home and the nodes still list the model.
