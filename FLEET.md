@@ -560,4 +560,6 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - The Claude Code model menu on all six machines has **GPT 6.3 Astra — High · 1M** (`gpt-6.3-astra(high)[1m]`)
   after the 6.2 Astra row; each `settings.json` has a `.bak-astra63-*` copy. OpenClaw agent menus pick it up through
   Home's hourly catalog sync.
-- **Revert when upstream adds it:** run the `DELETE` above, then check that Home and the nodes still list the model.
+- **Reverted 2026-12-11 22:48 CT:** upstream added the model (its Codex entry also lists `ultra` and `persistent`), so the
+  override was removed with the `DELETE` above. Home again follows the official list; Home and all six nodes still
+  list and serve `gpt-6.3-astra`, and all four minis' OpenClaw menus have it. The fork is no longer referenced by Home.
