@@ -542,3 +542,20 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 16: outside readers broke Home's database (twice)
+
+- **Rule: nothing but Home opens the live `home.db*`, in any way, read-only included, through either path**
+  (`/mnt/user/...` or `/mnt/cache/...`). Usage questions go through the Management API. Offline work uses copies
+  or reflinks made with Home stopped, or other disks.
+- **2026-12-16 15:04:10 CT:** Home's database broke ("file is not a database": page 1 overwritten by a table page).
+  Home was down for every node until 15:35:18 CT, when an operational rebuild went live. Notes:
+  `/mnt/cache/appdata/cpa-home/recovery-20261216/RECOVERY.txt`. Accounts, keys and settings were kept; usage,
+  billing and request-log history from before 15:35 is offline, to be reconciled by stable IDs from `original.db`
+  and the Dec 9 baseline on `/mnt/disk17/cpa-home-repair/new.db`.
+- **Cause:** Hype's Operations lead ran `sqlite3` `?mode=ro` reads of `/mnt/user/appdata/cpa-home/data/home.db`
+  at 21:03Z and 21:04–21:05Z (a 75 GB scan); Home was healthy at 15:03:47. The same lead ran a `mode=ro` schema
+  read through the same path at about 2026-12-08 06:00Z, when the Dec 9 incident began. The FUSE path and Home's
+  direct path share neither SQLite's file locks nor the `-shm` mapping. A WAL reader still writes the wal-index and
+  can rebuild it under Home, and Home's next checkpoint then writes frames to the wrong pages. "Read-only" does
+  not make this safe. The Hype Orchestrator has put the ban into Hype's fleet holds file.
