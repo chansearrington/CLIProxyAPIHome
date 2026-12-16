@@ -542,3 +542,30 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 15: Gemini 4 Neon in Claude Code via Google's Antigravity app
+
+- Google's Antigravity service refuses any Gemini request that carries Claude Code's built-in instructions. It answers
+  `429 RESOURCE_EXHAUSTED`, but that's a content filter, not quota (CPA issues #7904, #7627, #8973). Each refusal also makes
+  Home pause the model for everyone, with the pause doubling each time. So the existing `antigravity` OAuth account
+  (chanse.arrington@gmail.com) serves Neon to other apps, but not to Claude Code.
+- Fix (Chanse, review page `b7RWN5bklW`, pick A, "move forward with it"): the store plugin `cliproxy-antigravity` 0.15.0
+  (commit `7163368`). It runs Google's official `agy` CLI per request. Home pins it to direct release downloads with
+  SHA-256s (darwin/arm64, linux/arm64, linux/amd64), not `github-release`: that route hit GitHub's API rate limit on the
+  MacBook. All six nodes load it, with `load-in-home: false`. Settings: `mode: print`, `sandbox: true`,
+  `dangerously_skip_permissions: false`, `strip_client_metadata: true`, `limits_tracking: false`. Backup of the prior
+  plugin config: `data/backups/config-plugins-pre-agy-20261216T003633Z.json`.
+- MacBook only: `agy` from `brew install --cask antigravity-cli` (1.5.31, Homebrew-managed updates). Its own HOME is
+  `~/.cpa-agy/home`, signed in by Chanse, and its workdir is `~/.cpa-agy/work` (empty). The plugin's `binary_path` is
+  `~/.cpa-agy/bin/agy`, a launcher that starts `agy` with `env -i`. The plugin otherwise passes the node's whole environment
+  (incl. `HOME_JWT`, `SSH_AUTH_SOCK`) to `agy`.
+- Home account `557b1fba…` (`type: agy`, `home` = that path, `prefix: agy`) has a fixed model list in `home_config_models`.
+  The plugin only reports models through `model.for_auth`, which Home can't run without the MacBook's paths. Models:
+  `agy/gemini-4-neon-{low,medium,high,xhigh}`. The account is in channel group 2 only, so only key 6 (MacBook) can use it.
+  Moxy's key can't list or call it (verified).
+- Verified 2026-12-15: a real `claude -p` on `agy/gemini-4-neon-high[1m]` ran a Bash tool call (20 s), and XHigh answered.
+  Each request is ~15–20 s slower because `agy` starts per request. The MacBook Claude Code menu has "Gemini 4 Neon — High · 1M"
+  and "— XHigh · 1M" (`settings.json.bak-neon-agy-*` kept).
+- Other machines need their own `agy` sign-in, a per-machine account and a per-key channel group. Not done yet.
+- An independent security review (Astra) flagged risks that apply to any native plugin; Chanse accepted them. Rollback:
+  remove `plugins.configs.cliproxy-antigravity`, delete account `557b1fba…`, and remove the two menu rows.
