@@ -546,16 +546,25 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 ## December 16: outside readers broke Home's database (twice)
 
 - **Rule: nothing but Home opens the live `home.db*`, in any way, read-only included, through either path**
-  (`/mnt/user/...` or `/mnt/cache/...`). Usage questions go through the Management API. Offline work uses copies
-  or reflinks made with Home stopped, or other disks.
-- **2026-12-16 15:04:10 CT:** Home's database broke ("file is not a database": page 1 overwritten by a table page).
-  Home was down for every node until 15:35:18 CT, when an operational rebuild went live. Notes:
-  `/mnt/cache/appdata/cpa-home/recovery-20261216/RECOVERY.txt`. Accounts, keys and settings were kept; usage,
-  billing and request-log history from before 15:35 is offline, to be reconciled by stable IDs from `original.db`
-  and the Dec 9 baseline on `/mnt/disk17/cpa-home-repair/new.db`.
-- **Cause:** Hype's Operations lead ran `sqlite3` `?mode=ro` reads of `/mnt/user/appdata/cpa-home/data/home.db`
-  at 21:03Z and 21:04–21:05Z (a 75 GB scan); Home was healthy at 15:03:47. The same lead ran a `mode=ro` schema
-  read through the same path at about 2026-12-08 06:00Z, when the Dec 9 incident began. The FUSE path and Home's
-  direct path share neither SQLite's file locks nor the `-shm` mapping. A WAL reader still writes the wal-index and
-  can rebuild it under Home, and Home's next checkpoint then writes frames to the wrong pages. "Read-only" does
-  not make this safe. The Hype Orchestrator has put the ban into Hype's fleet holds file.
+  (`/mnt/user/...` or `/mnt/cache/...`). This applies to every agent (Hype, Claude, Codex, others) and person.
+  Usage questions go through the Management API. Offline work uses copies made with Home stopped, on other disks.
+- **2026-12-16 15:04:10 CT:** Home's database broke with SQLite error 26 ("file is not a database"). Page 1 held
+  log rows, and the header had landed on page 11. Home was down for every node until 15:35:18 CT, when an
+  operational rebuild went live; accounts, keys and settings were kept. A Codex session rebuilt it and merged the
+  history back. It reapplied the Dec 9 baseline (`/mnt/disk17/cpa-home-repair/new.db`) and recovered 1,087,477
+  usage, 1,085,445 billing and 2,227,764 log records beyond it from the broken file. Every recovered field was
+  checked. Home was switched to the merged database at 16:00:34–16:00:39 CT and accepted at 16:02:54 CT: all six
+  nodes healthy, no database errors, no restarts. Billing rows were added as history, not charged again. Small
+  gaps remain near the failure (11 usage, 28 log and 8 billing row IDs); no rows were invented. **Do not restore,
+  merge or replay history again.** Record:
+  `/mnt/cache/appdata/cpa-home/recovery-20261216/MERGE-ACCEPTED.md` (with `RECOVERY.txt` and the logs beside it).
+- **Cause (both breaks):** Hype's Operations lead ran `sqlite3` `?mode=ro` reads of
+  `/mnt/user/appdata/cpa-home/data/home.db`. On Dec 7 a query started at 23:57:26 CT, and Home logged a malformed
+  database at 23:57:28. On Dec 16 a query ran from 15:03:34 to 15:05:45, and Home failed at 15:04:10. The
+  FUSE path (`/mnt/user`) and Home's direct path (`/mnt/cache`) share neither SQLite's file locks nor the `-shm`
+  mapping.
+- **Reproduced on a throwaway WAL database** (`recovery-20261216/path-test.py`, `path-test.log`). With a direct-path
+  writer open, direct-path lock probes were blocked, and a direct `mode=ro` read left the wal-index header unchanged.
+  Through `/mnt/user`, both lock probes succeeded, and the same `mode=ro` read reset the header change counter from
+  21 to 0 under the writer. "Read-only" does not make this safe. No out-of-memory kill, host restart, full disk or
+  disk media error explains the outage. The Hype Orchestrator has put the ban into Hype's fleet holds file.
