@@ -569,3 +569,34 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Other machines need their own `agy` sign-in, a per-machine account and a per-key channel group. Not done yet.
 - An independent security review (Astra) flagged risks that apply to any native plugin; Chanse accepted them. Rollback:
   remove `plugins.configs.cliproxy-antigravity`, delete account `557b1fba…`, and remove the two menu rows.
+
+### Later on December 15: Neon direct on all six machines (route C)
+
+- **Research** (review page `XMxCnTHYcm`):
+  - Google's filter keys on specific Claude Code system-prompt lines. The SDK identity line alone triggers it (tested on a
+    spare model). CPA #7904 lists six lines.
+  - Removing the lines is the known workaround, but one user reported a `403 TOS_VIOLATION` suspension about an hour after
+    applying it (#7904 comment, 2026-11-26).
+  - The Antigravity terms §6(b) forbid using the harness as a "raw model proxy"; §6(c) forbids sharing one entitlement
+    across multiple users. A suspension covers Antigravity only, with an appeal, and doesn't touch the rest of the Google
+    account.
+  - The paid Gemini API key channel in CPA's model list has no `gemini-4-neon` yet.
+- **Chanse's decision** (2026-12-15 23:15 CT, pick C for both questions): "Let's try it and see what happens. If something
+  happens and it gets banned, I don't really care", and "These are all my machines". The same night he upgraded the account
+  to **Google AI Ultra** (`paidTier g1-ultra-tier`).
+- **Config:** Home `oauth.providers.antigravity.sensitive-patterns-replace` strips the six #7904 lines (both identity lines
+  match to end of line). Set with `PUT /v8/management/config/oauth/providers/antigravity`. The pre-change backup is
+  `data/backups/config-oauth-pre-neon-rewrite-20261216T052043Z.json` (only `aistudio` was set). Rollback: `DELETE` that path.
+- **Verified 23:22 CT:**
+  - `claude -p --model 'gemini-4-neon-xhigh(high)[1m]'` ran a real Bash tool call through each node: MacBook 8.8 s, Moxy
+    7.2 s, Lara 4.3 s, Chip 4.4 s, Hyper's mini 8.0 s, RTX 4.3 s.
+  - `(xhigh)` answered in 4.7 s.
+  - It uses the shared `antigravity` account (`4d810cfd…`).
+- **Claude Code menus** on all six machines now have "Gemini 4 Neon — High · 1M" (`gemini-4-neon-xhigh(high)[1m]`) and
+  "— XHigh · 1M" (`gemini-4-neon-xhigh(xhigh)[1m]`), each with an 800K auto-compact window. Each machine kept a
+  `settings.json.bak-neon-direct-*` backup. The MacBook's old `agy/…` rows were replaced.
+- **Kept on purpose:** the `cliproxy-antigravity` plugin, `agy` and account `557b1fba…` stay as a fallback. `agy usage` also
+  feeds CodexBar's Antigravity menu-bar panel through `~/.cpa-agy/bin/agy-for-codexbar`. The LaunchAgent
+  `com.chansearrington.codexbar-agy-env` sets `ANTIGRAVITY_CLI_PATH` for GUI apps.
+- **Watch:** if the Antigravity account starts returning `403 TOS_VIOLATION`, that's the expected risk. Leave it disabled
+  and tell Chanse; don't rotate in another Google account.
