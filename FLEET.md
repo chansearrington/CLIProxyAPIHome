@@ -542,3 +542,61 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 15: Gemini 4 Neon in Claude Code via Google's Antigravity app
+
+- Google's Antigravity service refuses any Gemini request that carries Claude Code's built-in instructions. It answers
+  `429 RESOURCE_EXHAUSTED`, but that's a content filter, not quota (CPA issues #7904, #7627, #8973). Each refusal also makes
+  Home pause the model for everyone, with the pause doubling each time. So the existing `antigravity` OAuth account
+  (chanse.arrington@gmail.com) serves Neon to other apps, but not to Claude Code.
+- Fix (Chanse, review page `b7RWN5bklW`, pick A, "move forward with it"): the store plugin `cliproxy-antigravity` 0.15.0
+  (commit `7163368`). It runs Google's official `agy` CLI per request. Home pins it to direct release downloads with
+  SHA-256s (darwin/arm64, linux/arm64, linux/amd64), not `github-release`: that route hit GitHub's API rate limit on the
+  MacBook. All six nodes load it, with `load-in-home: false`. Settings: `mode: print`, `sandbox: true`,
+  `dangerously_skip_permissions: false`, `strip_client_metadata: true`, `limits_tracking: false`. Backup of the prior
+  plugin config: `data/backups/config-plugins-pre-agy-20261216T003633Z.json`.
+- MacBook only: `agy` from `brew install --cask antigravity-cli` (1.5.31, Homebrew-managed updates). Its own HOME is
+  `~/.cpa-agy/home`, signed in by Chanse, and its workdir is `~/.cpa-agy/work` (empty). The plugin's `binary_path` is
+  `~/.cpa-agy/bin/agy`, a launcher that starts `agy` with `env -i`. The plugin otherwise passes the node's whole environment
+  (incl. `HOME_JWT`, `SSH_AUTH_SOCK`) to `agy`.
+- Home account `557b1fba…` (`type: agy`, `home` = that path, `prefix: agy`) has a fixed model list in `home_config_models`.
+  The plugin only reports models through `model.for_auth`, which Home can't run without the MacBook's paths. Models:
+  `agy/gemini-4-neon-{low,medium,high,xhigh}`. The account is in channel group 2 only, so only key 6 (MacBook) can use it.
+  Moxy's key can't list or call it (verified).
+- Verified 2026-12-15: a real `claude -p` on `agy/gemini-4-neon-high[1m]` ran a Bash tool call (20 s), and XHigh answered.
+  Each request is ~15–20 s slower because `agy` starts per request. The MacBook Claude Code menu has "Gemini 4 Neon — High · 1M"
+  and "— XHigh · 1M" (`settings.json.bak-neon-agy-*` kept).
+- Other machines need their own `agy` sign-in, a per-machine account and a per-key channel group. Not done yet.
+- An independent security review (Astra) flagged risks that apply to any native plugin; Chanse accepted them. Rollback:
+  remove `plugins.configs.cliproxy-antigravity`, delete account `557b1fba…`, and remove the two menu rows.
+
+### Later on December 15: Neon direct on all six machines (route C)
+
+- **Research** (review page `XMxCnTHYcm`):
+  - Google's filter keys on specific Claude Code system-prompt lines. The SDK identity line alone triggers it (tested on a
+    spare model). CPA #7904 lists six lines.
+  - Removing the lines is the known workaround, but one user reported a `403 TOS_VIOLATION` suspension about an hour after
+    applying it (#7904 comment, 2026-11-26).
+  - The Antigravity terms §6(b) forbid using the harness as a "raw model proxy"; §6(c) forbids sharing one entitlement
+    across multiple users. A suspension covers Antigravity only, with an appeal, and doesn't touch the rest of the Google
+    account.
+  - The paid Gemini API key channel in CPA's model list has no `gemini-4-neon` yet.
+- **Chanse's decision** (2026-12-15 23:15 CT, pick C for both questions): "Let's try it and see what happens. If something
+  happens and it gets banned, I don't really care", and "These are all my machines". The same night he upgraded the account
+  to **Google AI Ultra** (`paidTier g1-ultra-tier`).
+- **Config:** Home `oauth.providers.antigravity.sensitive-patterns-replace` strips the six #7904 lines (both identity lines
+  match to end of line). Set with `PUT /v8/management/config/oauth/providers/antigravity`. The pre-change backup is
+  `data/backups/config-oauth-pre-neon-rewrite-20261216T052043Z.json` (only `aistudio` was set). Rollback: `DELETE` that path.
+- **Verified 23:22 CT:**
+  - `claude -p --model 'gemini-4-neon-xhigh(high)[1m]'` ran a real Bash tool call through each node: MacBook 8.8 s, Moxy
+    7.2 s, Lara 4.3 s, Chip 4.4 s, Hyper's mini 8.0 s, RTX 4.3 s.
+  - `(xhigh)` answered in 4.7 s.
+  - It uses the shared `antigravity` account (`4d810cfd…`).
+- **Claude Code menus** on all six machines now have "Gemini 4 Neon — High · 1M" (`gemini-4-neon-xhigh(high)[1m]`) and
+  "— XHigh · 1M" (`gemini-4-neon-xhigh(xhigh)[1m]`), each with an 800K auto-compact window. Each machine kept a
+  `settings.json.bak-neon-direct-*` backup. The MacBook's old `agy/…` rows were replaced.
+- **Kept on purpose:** the `cliproxy-antigravity` plugin, `agy` and account `557b1fba…` stay as a fallback. `agy usage` also
+  feeds CodexBar's Antigravity menu-bar panel through `~/.cpa-agy/bin/agy-for-codexbar`. The LaunchAgent
+  `com.chansearrington.codexbar-agy-env` sets `ANTIGRAVITY_CLI_PATH` for GUI apps.
+- **Watch:** if the Antigravity account starts returning `403 TOS_VIOLATION`, that's the expected risk. Leave it disabled
+  and tell Chanse; don't rotate in another Google account.
