@@ -19,6 +19,8 @@ ENV = Path("/mnt/cache/appdata/cpa-home/.env")
 JOB = Path("/mnt/cache/appdata/cpa-home/fleet-jobs/reserve-cap")
 STATE, STATUS, LOG = JOB / "state.json", JOB / "status.json", JOB / "changes.jsonl"
 FAILS_BEFORE_PAUSE = 3  # consecutive unreadable checks (~6 min) before failing closed
+BODIES = {}
+EXTRA_EVERY_S = 1800  # paid extra-usage switch, every Claude account (Operations, HYPE-14367); slow to avoid 429s
 
 ACCOUNTS = [
     # cap = Chanse's limit; pause at cap-5 so a 2-minute check interval cannot overshoot; resume 5 below that.
@@ -94,10 +96,48 @@ def read_usage(secret, acct):
         raise ValueError("provider_http_%s" % code)
     body = d.get("body")
     body = json.loads(body) if isinstance(body, str) else body
+    BODIES[acct["id"]] = body  # reused by the extra-usage sweep: a second read seconds later gets a 429
     w = (windows_claude if acct["provider"] == "claude" else windows_codex)(body)
     if not w:
         raise ValueError("no_windows")
     return w
+
+
+def extra_usage_fields(body):
+    e = body.get("extra_usage") or {}
+    return {k: e.get(k) for k in ("is_enabled", "credits_can_pay", "monthly_limit", "used_credits", "currency",
+                                  "disabled_reason", "spend_limit_reached")}
+
+
+def sweep_extra_usage(secret, creds, state):
+    """Home keeps a 'claude-extra-usage' window even when it is off, so read Anthropic's switch directly."""
+    cache = state.get("extra_usage") or {}
+    last = cache.get("checked_at")
+    if last and (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() < EXTRA_EVERY_S:
+        return cache
+    out = {}
+    for cid, cred in creds.items():
+        if cred.get("provider") != "claude":
+            continue
+        row = {"email_label": cred.get("label"), "home_disabled": bool(cred.get("disabled"))}
+        if cid in BODIES:
+            row.update(extra_usage_fields(BODIES[cid]), read_error=None)
+            out[cid] = row
+            continue
+        try:
+            d = call(secret, "POST", "/requests/api-call", {"auth_index": cid, "method": "GET",
+                     "url": READS["claude"]["url"], "header": READS["claude"]["header"]})
+            code = d.get("status_code") or d.get("status")
+            if code != 200:
+                raise ValueError("provider_http_%s" % code)
+            body = d.get("body")
+            row.update(extra_usage_fields(json.loads(body) if isinstance(body, str) else body), read_error=None)
+        except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            row["read_error"] = type(e).__name__ + ":" + str(e)[:80]
+        out[cid] = row
+    cache = {"checked_at": now_iso(), "accounts": out}
+    state["extra_usage"] = cache
+    return cache
 
 
 def decide(enabled, owned, used, fails, a):
@@ -126,6 +166,9 @@ def selftest():
     assert windows_codex({"rate_limit": {"limit_reached": True, "primary_window": {"used_percent": 12}}})["limit_reached"] == 100
     assert max(windows_claude({"five_hour": {"utilization": 3}, "limits": [
         {"kind": "weekly_scoped", "scope_key": "fable", "percent": 7, "percent_precise": 6.6}]}).values()) == 6.6
+    assert extra_usage_fields({"extra_usage": {"is_enabled": True, "credits_can_pay": "yes", "monthly_limit": 4000}})[
+        "is_enabled"] is True
+    assert extra_usage_fields({})["is_enabled"] is None
     print("selftest ok")
 
 
@@ -180,6 +223,7 @@ def main(dry):
                                    "windows": w, "read_error": err, "consecutive_read_failures": st["fails"],
                                    "state": state_word, "would_do" if dry else "did": action,
                                    "last_change": st.get("last_change")})
+    status["claude_extra_usage"] = sweep_extra_usage(secret, creds, state if not dry else dict(state))
     if not dry:
         atomic_write(STATE, state)
     atomic_write(STATUS if not dry else JOB / "status.dry.json", status)

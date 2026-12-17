@@ -573,5 +573,8 @@ out, for his phone and desktop apps: `chanse.arrington@gmail.com`, Claude `d95b7
   `can_toggle: false`; only Chanse can turn it off, on claude.ai. Because the fleet must not spend without Chanse's yes, the
   same job pauses HypeSports Claude (`24e5779d…`) at >= 98% of any window and resumes it below 95%. A 2-minute burst
   past 100% could still cost a few cents.
+  Home cannot show this switch: it reads `is_enabled` and then drops it, and it keeps a `claude-extra-usage` window even
+  when the switch is off. So the job reads the switch for every Claude account every 30 min into `status.json` →
+  `claude_extra_usage` (`is_enabled`, `credits_can_pay`, `monthly_limit`, `used_credits` in cents, `read_error`).
 - **Undo:** delete the cron file and run `update_cron`, then set `disabled` and `priority` as wanted. The pre-change
   values are in `data/backups/gmail-reserve-pause-20261217T043752Z.json`.
