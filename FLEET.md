@@ -563,7 +563,9 @@ out, for his phone and desktop apps: `chanse.arrington@gmail.com`, Claude `d95b7
   Operations watches it, and `GET /credentials`, hourly.
 - **Codex order:** Gmail Codex stays at priority **4** (first). Chanse clarified that the fleet may use it up to the cap, and only
   the last 25% is his. It was briefly set to 0 (22:47–22:5x CT) and put back. Claude Gmail stays the decision-979 reserve.
-- **Reset credits:** only Codex accounts have them (one each, all expiring 2026-12-26 05:5xZ). Anthropic shows none for
-  Claude. Read them at `GET /quota/credentials/<id>` → `reset_credits.credits[].expires_at`.
+- **Reset credits:** each Codex account has one, all expiring 2026-12-26 05:5xZ; read `GET /quota/credentials/<id>` →
+  `reset_credits.credits[].expires_at`. Claude accounts had 14 resets on 12-16, all expiring 2027-03-09. Anthropic only
+  returns them on `api/oauth/usage?cedar_ember=1&skip_spend=1`. Home shows a count only (`available_count`).
+  chip.bullard is not eligible ("tenure").
 - **Undo:** delete the cron file and run `update_cron`, then set `disabled` and `priority` as wanted. The pre-change
   values are in `data/backups/gmail-reserve-pause-20261217T043752Z.json`.
