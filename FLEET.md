@@ -542,3 +542,39 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 16: Chanse's personal-Gmail accounts held in reserve (decision 1493)
+
+Chanse (through the Hype Orchestrator, 22:4x CT) keeps one Claude and one Codex account that the fleet never maxes
+out, for his phone and desktop apps: `chanse.arrington@gmail.com`, Claude `d95b7988…` and Codex `385a81d7…`.
+
+- **Caps:** the fleet may use at most 50% of the Claude account (every window) and 75% of the Codex account. At the
+  cap the account is skipped even if every other account is exhausted.
+- **Enforcement:** the Ark job `fleet-jobs/reserve-cap/reserve_cap.py` (source: `docs/fleet/reserve-cap/`), run every 2 min
+  from `/boot/config/plugins/dynamix/reserve-cap.cron`.
+  - It reads each account's live usage from Anthropic (`api/oauth/usage`) or OpenAI (`wham/usage`) through Home's
+    `/requests/api-call`, which works while the account is paused. Home itself never probes a paused account.
+  - It takes the highest window, including Claude's per-model weekly limits.
+  - Claude pauses at >= 45% and resumes below 40%. Codex pauses at >= 70% and resumes below 65%. The margin covers the
+    check gap.
+  - It pauses after 3 unreadable checks in a row.
+  - It only flips `disabled` through `PATCH /credentials/status`, and never lifts a pause it didn't make.
+- **Status:** `fleet-jobs/reserve-cap/status.json` (live numbers, state), with changes logged in `changes.jsonl`. Hype
+  Operations watches it, and `GET /credentials`, hourly.
+- **Codex order:** Gmail Codex stays at priority **4** (first). Chanse clarified that the fleet may use it up to the cap, and only
+  the last 25% is his. It was briefly set to 0 (22:47–22:5x CT) and put back. Claude Gmail stays the decision-979 reserve.
+- **Reset credits:** each Codex account has one, all expiring 2026-12-26 05:5xZ; read `GET /quota/credentials/<id>` →
+  `reset_credits.credits[].expires_at`. Claude accounts had 14 resets on 12-16, all expiring 2027-03-09. Anthropic only
+  returns them on `api/oauth/usage?cedar_ember=1&skip_spend=1`. Home shows a count only (`available_count`).
+  chip.bullard is not eligible ("tenure").
+- **Paid extra usage (12-17 05:55Z, Anthropic `api/oauth/usage` → `extra_usage`):** only `chanse@hypesports.live` has it
+  on (`is_enabled: true`, `credits_can_pay: "yes"`, `monthly_limit: 4000` = $40/month, nothing used). Moxy (8600) and
+  Gmail (1000) show `is_enabled: false`, `disabled_reason: "out_of_credits"`, so they cannot spend. Anthropic reports
+  `can_toggle: false`; only Chanse can turn it off, on claude.ai. Because the fleet must not spend without Chanse's yes, the
+  same job pauses HypeSports Claude (`24e5779d…`) at >= 98% of any window and resumes it below 95%. A 2-minute burst
+  past 100% could still cost a few cents.
+  Home cannot show this switch: it reads `is_enabled` and then drops it, and it keeps a `claude-extra-usage` window even
+  when the switch is off. So the job reads the switch for every Claude account every 30 min into `status.json` →
+  `claude_extra_usage` (`is_enabled`, `credits_can_pay`, `monthly_limit`, `used_credits` in cents, `read_error`).
+- **Undo:** delete the cron file and run `update_cron`, then set `disabled` and `priority` as wanted. The pre-change
+  values are in `data/backups/gmail-reserve-pause-20261217T043752Z.json`.
