@@ -542,3 +542,26 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 16: Chanse's personal-Gmail accounts held in reserve (decision 1493)
+
+Chanse (through the Hype Orchestrator, 22:4x CT) keeps one Claude and one Codex account that the fleet never maxes
+out, for his phone and desktop apps: `chanse.arrington@gmail.com`, Claude `d95b7988…` and Codex `385a81d7…`.
+
+- **Caps:** the fleet may use at most 50% of the Claude account (every window) and 75% of the Codex account. At the
+  cap the account is skipped even if every other account is exhausted.
+- **Enforcement:** the Ark job `fleet-jobs/reserve-cap/reserve_cap.py` (source: `docs/fleet/reserve-cap/`), run every 2 min
+  from `/boot/config/plugins/dynamix/reserve-cap.cron`.
+  - It reads each account's live usage from Anthropic (`api/oauth/usage`) or OpenAI (`wham/usage`) through Home's
+    `/requests/api-call`, which works while the account is paused. Home itself never probes a paused account.
+  - It takes the highest window, including Claude's per-model weekly limits.
+  - Claude pauses at >= 45% and resumes below 40%. Codex pauses at >= 70% and resumes below 65%. The margin covers the
+    check gap.
+  - It pauses after 3 unreadable checks in a row.
+  - It only flips `disabled` through `PATCH /credentials/status`, and never lifts a pause it didn't make.
+- **Status:** `fleet-jobs/reserve-cap/status.json` (live numbers, state), with changes logged in `changes.jsonl`. Hype
+  Operations watches it, and `GET /credentials`, hourly.
+- **Codex order:** Gmail Codex dropped from priority 4 to **0**, so it's used last (HypeSports 3, Developer 2,
+  Hotmail 1). Claude Gmail stays the decision-979 reserve.
+- **Undo:** delete the cron file and run `update_cron`, then set `disabled` and `priority` as wanted. The pre-change
+  values are in `data/backups/gmail-reserve-pause-20261217T043752Z.json`.
