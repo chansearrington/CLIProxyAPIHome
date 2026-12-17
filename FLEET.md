@@ -567,5 +567,11 @@ out, for his phone and desktop apps: `chanse.arrington@gmail.com`, Claude `d95b7
   `reset_credits.credits[].expires_at`. Claude accounts had 14 resets on 12-16, all expiring 2027-03-09. Anthropic only
   returns them on `api/oauth/usage?cedar_ember=1&skip_spend=1`. Home shows a count only (`available_count`).
   chip.bullard is not eligible ("tenure").
+- **Paid extra usage (12-17 05:55Z, Anthropic `api/oauth/usage` → `extra_usage`):** only `chanse@hypesports.live` has it
+  on (`is_enabled: true`, `credits_can_pay: "yes"`, `monthly_limit: 4000` = $40/month, nothing used). Moxy (8600) and
+  Gmail (1000) show `is_enabled: false`, `disabled_reason: "out_of_credits"`, so they cannot spend. Anthropic reports
+  `can_toggle: false`; only Chanse can turn it off, on claude.ai. Because the fleet must not spend without Chanse's yes, the
+  same job pauses HypeSports Claude (`24e5779d…`) at >= 98% of any window and resumes it below 95%. A 2-minute burst
+  past 100% could still cost a few cents.
 - **Undo:** delete the cron file and run `update_cron`, then set `disabled` and `priority` as wanted. The pre-change
   values are in `data/backups/gmail-reserve-pause-20261217T043752Z.json`.

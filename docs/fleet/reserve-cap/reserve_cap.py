@@ -24,6 +24,9 @@ ACCOUNTS = [
     # cap = Chanse's limit; pause at cap-5 so a 2-minute check interval cannot overshoot; resume 5 below that.
     {"id": "d95b7988-e30a-446b-8b8b-61dabed87d2e", "provider": "claude", "cap": 50, "pause_at": 45, "resume_below": 40},
     {"id": "385a81d7-7477-4384-b54d-f92d0b7644c3", "provider": "codex", "cap": 75, "pause_at": 70, "resume_below": 65},
+    # chanse@hypesports.live has paid extra usage ON ($40/month): stop at 98% of any window so the fleet never
+    # spends past the plan without Chanse's yes (Hype Orchestrator via Operations, 2026-12-16).
+    {"id": "24e5779d-cd29-4f9f-89c7-45a577e9d70e", "provider": "claude", "cap": 100, "pause_at": 98, "resume_below": 95},
 ]
 READS = {
     "claude": {"url": "https://api.anthropic.com/api/oauth/usage",
