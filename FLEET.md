@@ -561,7 +561,9 @@ out, for his phone and desktop apps: `chanse.arrington@gmail.com`, Claude `d95b7
   - It only flips `disabled` through `PATCH /credentials/status`, and never lifts a pause it didn't make.
 - **Status:** `fleet-jobs/reserve-cap/status.json` (live numbers, state), with changes logged in `changes.jsonl`. Hype
   Operations watches it, and `GET /credentials`, hourly.
-- **Codex order:** Gmail Codex dropped from priority 4 to **0**, so it's used last (HypeSports 3, Developer 2,
-  Hotmail 1). Claude Gmail stays the decision-979 reserve.
+- **Codex order:** Gmail Codex stays at priority **4** (first). Chanse clarified that the fleet may use it up to the cap, and only
+  the last 25% is his. It was briefly set to 0 (22:47–22:5x CT) and put back. Claude Gmail stays the decision-979 reserve.
+- **Reset credits:** only Codex accounts have them (one each, all expiring 2026-12-26 05:5xZ). Anthropic shows none for
+  Claude. Read them at `GET /quota/credentials/<id>` → `reset_credits.credits[].expires_at`.
 - **Undo:** delete the cron file and run `update_cron`, then set `disabled` and `priority` as wanted. The pre-change
   values are in `data/backups/gmail-reserve-pause-20261217T043752Z.json`.
