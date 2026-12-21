@@ -542,3 +542,21 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 21: Claude Opus 5.6 and Sonnet 5.6 (temporary model list)
+
+- Anthropic released `claude-opus-5-6` and `claude-sonnet-5-6` (both 1M input, 128K output, adaptive thinking
+  only, effort low to max). Our Claude accounts list them (Anthropic's `/v1/models`, read through Home's
+  `/requests/api-call`). The official CPA model list (`router-for-me/models`) does not have them yet.
+- Same route as GPT 6.3 Astra: Home's `models` config points `catalog` and `codex-catalog` at the fork
+  `chansearrington/models`, branch `fleet` (`582a467`, upstream `0a76088` plus the two entries). The entries clone
+  upstream's `claude-opus-5-5` / `claude-sonnet-5-5`, with Sonnet 5.6 given Opus's thinking settings because Anthropic
+  reports no disabled or between-tools thinking for it. There was no override before, so the rollback is
+  `DELETE /v8/management/config/models`; do that once upstream lists both models.
+- Verified the same day: Home lists both, and all six nodes list them and answered a real request on each. Claude
+  Code 2.1.354 on the MacBook ran `claude-opus-5-6[1m]` and `claude-sonnet-5-6[1m]`.
+- Claude Code menus: Home's catalog task replaced the Opus 5.5 and Sonnet 5.5 rows with 5.6 on five machines by
+  itself. On the RTX it kept the 5.5 rows as custom rows (they had been hand-saved with the Astra/Neon edits), so they
+  were removed by hand (backup `settings.json.bak-claude56-*`); the task left that alone afterwards. The MacBook's
+  default model moved from `claude-sonnet-5-5` to `claude-sonnet-5-6`. All four minis' OpenClaw menus list both models;
+  OpenClaw agent defaults and fallbacks that name Opus 5.5 are unchanged (operator choices).
