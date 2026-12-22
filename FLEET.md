@@ -552,7 +552,11 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   `chansearrington/models`, branch `fleet` (`582a467`, upstream `0a76088` plus the two entries). The entries clone
   upstream's `claude-opus-5-5` / `claude-sonnet-5-5`, with Sonnet 5.6 given Opus's thinking settings because Anthropic
   reports no disabled or between-tools thinking for it. There was no override before, so the rollback is
-  `DELETE /v8/management/config/models`; do that once upstream lists both models.
+  `DELETE /v8/management/config/models`.
+- **Reverted the same day (19:07 CT):** upstream added both models (with the same 1M/128K and adaptive-only thinking),
+  so the override was removed with `DELETE /v8/management/config/models`. Home again follows the official list. A
+  minute later Home and all six nodes listed both models, all six answered a real request on each, and all six Claude
+  Code menus still showed Opus 5.6 and Sonnet 5.6. The fork `chansearrington/models` is no longer referenced by Home.
 - Verified the same day: Home lists both, and all six nodes list them and answered a real request on each. Claude
   Code 2.1.354 on the MacBook ran `claude-opus-5-6[1m]` and `claude-sonnet-5-6[1m]`.
 - Claude Code menus: Home's catalog task replaced the Opus 5.5 and Sonnet 5.5 rows with 5.6 on five machines by
