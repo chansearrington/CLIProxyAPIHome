@@ -562,5 +562,8 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Claude Code menus: Home's catalog task replaced the Opus 5.5 and Sonnet 5.5 rows with 5.6 on five machines by
   itself. On the RTX it kept the 5.5 rows as custom rows (they had been hand-saved with the Astra/Neon edits), so they
   were removed by hand (backup `settings.json.bak-claude56-*`); the task left that alone afterwards. The MacBook's
-  default model moved from `claude-sonnet-5-5` to `claude-sonnet-5-6`. All four minis' OpenClaw menus list both models;
-  OpenClaw agent defaults and fallbacks that name Opus 5.5 are unchanged (operator choices).
+  default model moved from `claude-sonnet-5-5` to `claude-sonnet-5-6`. All four minis' OpenClaw menus list both models.
+- OpenClaw agents (Chanse, 2026-12-22): every agent default or fallback that named `cpa-gui/claude-opus-5-5` now names
+  `cpa-gui/claude-opus-5-6`. Lara and Hyper default to Opus 5.6; Moxy and Chip keep Sol 6.1 with Opus 5.6 as a fallback
+  (also Moxy's and Chip's librarian and Chip's main agent). The gateways hot-reloaded the change at 06:24Z with no
+  restart. Opus 5.5 stays in the menus, and existing session pins are untouched. Backups: `openclaw.json.bak-opus56-*`.
