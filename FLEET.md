@@ -529,6 +529,9 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
     (`8.0.80-fleet.N`) get built only if upstream declines or goes quiet. Until then the short 503 bursts continue.
   - If fleet versions get built, each one publishes automatically once its build and tests pass, with no manual
     approval. (I recommended a GitHub approval click instead.)
+  - **Superseded 2026-12-22 (Chanse):** upstream went quiet after 12-17, but Chanse chose **not** to build fleet CPA
+    versions: the short 503 bursts aren't worth carrying a fork. The fix reaches the fleet only if upstream merges and
+    releases #8934.
   - Plan the Copilot move to the built-in provider now, without changing anything live.
 - Copilot decision (Chanse, 2026-12-09, review page `DVSeRFTtjA`): Home's usage shows Copilot was used only through the
   MacBook node: 550 requests from 09-30 to 11-03, 242 of them failed, plus 4 test requests per mini on 10-08. It has
