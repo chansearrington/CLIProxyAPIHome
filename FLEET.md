@@ -577,4 +577,20 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   container, so its use shows on its own and can be cut off alone (`DELETE` that one key). The value lives only in
   `/mnt/cache/appdata/ark-helpers/secrets/cpa-client-key` on the Ark (root, mode 600, folder 700; not `/root`, which
   Unraid keeps in RAM). Tested 08:37Z through the MacBook relay on Haiku 5.5 and Sol 6.2.
-- Open: the Ark has no CPA relay of its own, so the container needs a route to one before it can use the key.
+- **Ark relay (7th node, Chanse approved in session 2026-12-23):**
+  - **Setup:**
+    - Container `ark-helpers-relay` runs the official `eceasy/cli-proxy-api` v8.0.80, pinned by digest
+      `sha256:0695ae87…3662f8` (binary `c61ac47f…86adb5`).
+    - Restart `unless-stopped`, 1 GB / 2 CPU cap, no published ports, Docker network `ark-helpers`.
+    - Home node "The Ark helpers" `af5df6bd-025c-43f5-9a0d-4f6265d1da7c`, enrolled with `POST /certificates/clients`.
+    - It is **not** in the fleet rollout policy, so Home never upgrades it. Upgrade it by hand (new digest) when the fleet
+      moves, e.g. at the 8.1 move.
+    - Folder `/mnt/cache/appdata/ark-helpers/relay/` (700): `config.yaml`, `home.env` (HOME_JWT, 600), `auth/` (node
+      certificate), `plugins/`, `logs/`.
+  - **Connecting:** CPA serves on `127.0.0.1:18317` inside its container (the node comes up on loopback even with
+    `host: "0.0.0.0"` in config.yaml), so helpers join with `--network container:ark-helpers-relay` and use
+    `ANTHROPIC_BASE_URL=http://127.0.0.1:18317` with key 13.
+  - **Network:** outbound needs Home `:8327` and normal HTTPS to Anthropic/OpenAI.
+  - **Neon:** not available there (no agy app).
+  - **Tested:** 2026-12-23 15:17Z with key 13: Haiku 5.5, Sol 6.2 and Sonnet 5.6 via `/v1/messages`.
+  - **Removal:** stop and remove the container, delete the node and key 13 in Home, then delete the folder.
