@@ -570,3 +570,11 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   `cpa-gui/claude-opus-5-6`. Lara and Hyper default to Opus 5.6; Moxy and Chip keep Sol 6.1 with Opus 5.6 as a fallback
   (also Moxy's and Chip's librarian and Chip's main agent). The gateways hot-reloaded the change at 06:24Z with no
   restart. Opus 5.5 stays in the menus, and existing session pins are untouched. Backups: `openclaw.json.bak-opus56-*`.
+
+## December 23: Ark helper client key (decision 1585, HYPE-16119)
+
+- Home client key **13**, "Agent OS — Ark helpers" (user Chanse, channel group 1 only), is used only by the Ark helper
+  container, so its use shows on its own and can be cut off alone (`DELETE` that one key). The value lives only in
+  `/mnt/cache/appdata/ark-helpers/secrets/cpa-client-key` on the Ark (root, mode 600, folder 700; not `/root`, which
+  Unraid keeps in RAM). Tested 08:37Z through the MacBook relay on Haiku 5.5 and Sol 6.2.
+- Open: the Ark has no CPA relay of its own, so the container needs a route to one before it can use the key.
