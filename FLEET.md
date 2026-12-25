@@ -656,7 +656,16 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - All job sections pass. The last section still fails because it tests the one-time `install-shadow.py`, which is no
     longer in the folder.
 - **Helpers' disk:** Hype's helpers get a fixed 40 GB image file on disk17 for `/work`, `/data`, `/spool` and
-  `/mirror.git`, so they can't fill the cache pool again. Dev Tools is building it.
+  `/mirror.git`, so they can't fill the cache pool again.
+  - Done 12:30 CT: `/mnt/disk17/ark-helpers-vol/helpers.img` (XFS; the Ark's kernel has no ext4) is loop-mounted
+    `nosuid,nodev` at `/mnt/cache/appdata/ark-helpers/vol`. The empty mount folder is `chattr +i`, so writes fail if it
+    is ever unmounted.
+  - User Scripts `ark-helpers-mount` (disks_mounted) and `ark-helpers-unmount` (stopping_svcs; waits up to 120 s, never
+    forces) handle array start and stop. The helpers container keeps restart "no" and is started by hand only after the
+    mount.
+  - The new folder is not exported over SMB. The old folders stay as `*.pre-disk17` on the cache until a later tidy-up.
+    `GitHub` and `brain` are still on the cache, uncapped.
+  - Cache unallocated was unchanged by the move (29,999,808,512 B). Only a balance returns freed space.
   - The cache pool had 28 GiB unallocated at 10:53Z.
   - Reclaiming more takes a small filtered balance (`-dusage=10`, raised in steps). That's for Chanse's Codex session
     to run in a quiet window.
