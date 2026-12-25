@@ -662,10 +662,16 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
     to run in a quiet window.
 - **Claude status file for Operations (decision 1662):** `fleet-jobs/claude-status/status.json`.
   - About every 14 minutes the reserve-cap job's all-account sweep reads each Claude account's usage page
-    (`EXTRA_EVERY_S` 780; it was 1800). It reads it once, with the reset option (`?cedar_ember=1&skip_spend=1`), and
+    (`EXTRA_EVERY_S` 780; it was 1800). It reads it once, with the reset option (`?cedar_ember=1`; never add
+    `skip_spend=1`, which drops `extra_usage` and `spend`, the paid-overage fields Operations relies on), and
     `claude_status.write()` writes the file from that same read.
   - Per account it records weekly, Fable and five-hour percentages and reset times, the Fable share of the week, the
-    reset grants and the number of resets held.
+    reset grants and the number of resets held. It also records paid overage: `extra_usage_enabled`,
+    `extra_usage_spent`, `extra_usage_currency` and `extra_usage_monthly_limit`.
+  - Home's quota rows show no extra-usage window when overage is off with no limit or spend (`claudeExtraUsageWindow`).
+    So "no row" there means off, not unknown.
+  - Home's own 30-minute probe gets 429 on the Gmail reserve and chanse@hypesports, which the cap job reads every
+    2 minutes. Home re-checks idle accounts only every 6 hours. Use the status file for current numbers.
   - It's read-only: no sign-ins and no Home writes.
   - It uses one reader per account because a second read of the same account within a couple of minutes gets a 429.
   - It's a separate step in the cap job: if writing the file fails, the cap still runs.
