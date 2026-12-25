@@ -610,8 +610,16 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Read-only diagnostics on the Ark:
   - `fleet-jobs/slowsql-report.sh [since]` gives slow writes per hour from Home's log (normal is about 55–70 an hour).
   - `fleet-jobs/home-slow-sampler/` holds a 24 h per-minute sampler (stop it with the PID in `sampler.pid`).
-- At 17:42 CT the Docker image (`/mnt/cache/system/docker/docker-xfs.img`) hit XFS corruption and stopped every
-  container. It was repaired and Docker was back at 17:50; container logs from before then are gone. Home's database
-  is bind-mounted, not in the image: Home restarted cleanly, with no database errors.
-- The cache pool (btrfs, both NVMe) had only **22 GiB unallocated** (1841 of 1863 GiB allocated, 442 GiB free inside
+- **Root cause of the 12-24 outages (11:40–18:41 CT):** the btrfs cache pool ran out of *unallocated* space, even with
+  hundreds of GiB free inside existing chunks. From 12:05 the kernel logged `critical space allocation error, dev loop2` /
+  error 28 on the Docker image (`/mnt/cache/system/docker/docker-xfs.img`, 150 GB, copy-on-write on btrfs). Docker then
+  hung from 13:40 (`docker logs` blocked), so Home was unreachable while the Ark looked idle. At 17:42 XFS in the image
+  hit corruption and shut down.
+- Recovery was done by a Codex session Chanse opened on the MacBook at 17:22. It ran `btrfs balance -dusage=0` and
+  `-musage=0` (with enospc errors), then `xfs_repair -L` (log zeroed; bad inodes removed; completed). It recreated cpa-home
+  and ark-helpers-relay from their compose and config (Docker was back at 17:50), and moved CPA backups and recovery copies
+  to `/mnt/disk17/cpa-home-repair/20261224-relocated/`. Home's database is bind-mounted, not in the image: it restarted
+  cleanly, with no database errors. Some household apps lost configuration in the `-L` repair. Container logs from
+  before 17:50 are gone.
+- At 19:22 CT the pool still had only **22 GiB unallocated** (1841 of 1863 GiB allocated, 442 GiB free inside
   chunks). Hold big copies, rebuilds and the 8.1.18 upgrade until a light balance has reclaimed space.
