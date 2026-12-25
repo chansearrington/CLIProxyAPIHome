@@ -594,3 +594,24 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - **Neon:** not available there (no agy app).
   - **Tested:** 2026-12-23 15:17Z with key 13: Haiku 5.5, Sol 6.2 and Sonnet 5.6 via `/v1/messages`.
   - **Removal:** stop and remove the container, delete the node and key 13 in Home, then delete the folder.
+
+## December 24: Home gets first claim on the Ark's CPU
+
+- Relay bursts on 12-24 (00:54, 00:56, 03:10, 05:03 CT) were Home fencing nodes because its single SQLite writer missed
+  the 3 s heartbeat save (`subscription heartbeat persistence expired; fencing lifetime`). They were not network drops.
+  At 03:10 the cause was CPU: about 19 Hype helper starts (each `claude` start burns about 5–6 cores) on top of Plex
+  transcodes pushed the load to 52 on 20 cores. Disk pressure alone did not do it: the mover and a 150 GB SMB media copy
+  ran at 40% I/O pressure with Home normal. Some slow periods (01:25–01:59, 13:17–13:26) had an idle Ark, so at least
+  one cause is still open.
+- Chanse approved (2026-12-24): `cpu_shares: 10240` in `/mnt/cache/appdata/cpa-home/docker-compose.yml` (cgroup
+  weight 639, default 100), applied live with `docker update` and no restart. Rollback: remove the line, then run
+  `docker update --cpu-shares 1024 cpa-home`. Hype capped its helper container at 8 CPUs (weight 35) with a shared
+  start gate (20 s apart).
+- Read-only diagnostics on the Ark:
+  - `fleet-jobs/slowsql-report.sh [since]` gives slow writes per hour from Home's log (normal is about 55–70 an hour).
+  - `fleet-jobs/home-slow-sampler/` holds a 24 h per-minute sampler (stop it with the PID in `sampler.pid`).
+- At 17:42 CT the Docker image (`/mnt/cache/system/docker/docker-xfs.img`) hit XFS corruption and stopped every
+  container. It was repaired and Docker was back at 17:50; container logs from before then are gone. Home's database
+  is bind-mounted, not in the image: Home restarted cleanly, with no database errors.
+- The cache pool (btrfs, both NVMe) had only **22 GiB unallocated** (1841 of 1863 GiB allocated, 442 GiB free inside
+  chunks). Hold big copies, rebuilds and the 8.1.18 upgrade until a light balance has reclaimed space.
