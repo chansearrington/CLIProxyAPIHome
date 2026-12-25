@@ -660,3 +660,15 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - The cache pool had 28 GiB unallocated at 10:53Z.
   - Reclaiming more takes a small filtered balance (`-dusage=10`, raised in steps). That's for Chanse's Codex session
     to run in a quiet window.
+- **Claude status file for Operations (decision 1662):** `fleet-jobs/claude-status/status.json`.
+  - About every 14 minutes the reserve-cap job's all-account sweep reads each Claude account's usage page
+    (`EXTRA_EVERY_S` 780; it was 1800). It reads it once, with the reset option (`?cedar_ember=1&skip_spend=1`), and
+    `claude_status.write()` writes the file from that same read.
+  - Per account it records weekly, Fable and five-hour percentages and reset times, the Fable share of the week, the
+    reset grants and the number of resets held.
+  - It's read-only: no sign-ins and no Home writes.
+  - It uses one reader per account because a second read of the same account within a couple of minutes gets a 429.
+  - It's a separate step in the cap job: if writing the file fails, the cap still runs.
+  - Backup of the cap job: `reserve_cap.py.bak-claudestatus-*`.
+- **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
+  (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
