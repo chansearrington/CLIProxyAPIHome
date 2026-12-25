@@ -669,6 +669,9 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - It's read-only: no sign-ins and no Home writes.
   - It uses one reader per account because a second read of the same account within a couple of minutes gets a 429.
   - It's a separate step in the cap job: if writing the file fails, the cap still runs.
-  - Backup of the cap job: `reserve_cap.py.bak-claudestatus-*`.
+  - Operations' report-only SSH key (decision 1497) can print only `reserve-cap/status.json`, so that report also
+    carries a copy of the file in `claude_status`. The report is rewritten every 2 minutes; the copy inside refreshes
+    about every 14. The key is unchanged.
+  - Backups of the cap job: `reserve_cap.py.bak-claudestatus-*` and `-claudestatus2-*`.
 - **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
   (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
