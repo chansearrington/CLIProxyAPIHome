@@ -623,3 +623,40 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   before 17:50 are gone.
 - At 19:22 CT the pool still had only **22 GiB unallocated** (1841 of 1863 GiB allocated, 442 GiB free inside
   chunks). Hold big copies, rebuilds and the 8.1.18 upgrade until a light balance has reclaimed space.
+
+## December 25: holiday Claude rotation and the order job's backup folder
+
+- **Holiday rotation (Hype Orchestrator, decision 1639), until 2027-01-04 00:00Z:**
+  - `fleet-jobs/holiday-spread/spread.py` runs every 5 minutes. Its cron file is
+    `/boot/config/plugins/dynamix/holiday-spread.cron` (`2-59/5`), and it runs under `979.lock`.
+  - It takes the 4 accounts with weekly room that refill soonest and rotates first place among them every 30 minutes.
+    The reserve (chanse.arrington@gmail) stays at 2 and Microsoft at 1.
+  - Fill-first sends everything to one account, and equal priorities don't spread: ties go to the lowest ID.
+    Round-robin would spread requests but break prompt caching (about 99% cache hits), so it isn't used.
+  - Every change is logged with before/after in `fleet-jobs/claude-order-changes.log`.
+  - The decision-979 job is held for the whole rotation (`fleet-jobs/979-HOLD`), so the two jobs don't fight.
+  - **Removal after 2027-01-04:** delete the cron file, run `update_cron`, remove `979-HOLD`, and clear the expired
+    `979.json` holdouts.
+- **Measured burn (cached Claude Code work):** about 220–330 requests per 1% of a Max 20x week, so one week is about
+  22k–33k requests. Anthropic refused no requests for speed up to about 440 requests a minute. A full week shows up
+  from Anthropic as `rate_limit_error` "would exceed your account's rate limit".
+- **Fable:** Anthropic's `/api/oauth/usage` returns a separate `weekly_scoped` Fable window, which resets with the week.
+  Home's quota reader stores only the 7-day window, so keeping Fable in Home needs a code change and a new build.
+  - Reset grants come from `?cedar_ember=1&skip_spend=1`. Each account holds Fable grants (`launch-2610-fable`) but
+    no weekly ones.
+  - The grants say type "full" and `gives_back_weekly: true`. Whether pressing one gives back the whole week is
+    unverified.
+- **Order job backup folder:** since the 12-24 recovery, `data/backups` is a symlink to
+  `/mnt/disk18/cpa-home-archives/backups`. auto979 refuses symlinked backup folders, so it couldn't write
+  (`backup_directory_missing`).
+  - Its `BACKUPS` now points at that real folder, keeping the Codex move. Backup of the old script:
+    `auto979.py.bak-backupdir-*`.
+  - The self-test's fake Home now answers the job's fleet-policy check. That check was added after the self-test was
+    written, so the apply section had been failing.
+  - All job sections pass. The last section still fails because it tests the one-time `install-shadow.py`, which is no
+    longer in the folder.
+- **Helpers' disk:** Hype's helpers get a fixed 40 GB image file on disk17 for `/work`, `/data`, `/spool` and
+  `/mirror.git`, so they can't fill the cache pool again. Dev Tools is building it.
+  - The cache pool had 28 GiB unallocated at 10:53Z.
+  - Reclaiming more takes a small filtered balance (`-dusage=10`, raised in steps). That's for Chanse's Codex session
+    to run in a quiet window.
