@@ -663,6 +663,12 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - User Scripts `ark-helpers-mount` (disks_mounted) and `ark-helpers-unmount` (stopping_svcs; waits up to 120 s, never
     forces) handle array start and stop. The helpers container keeps restart "no" and is started by hand only after the
     mount.
+  - **Moved to disk11 on 12-26 (16:42–17:06 CT, Dev Tools, HYPE-16706):** disk17 also holds Duplicacy's photo backup
+    storage, and the hourly check saturated it. The image is now `/mnt/disk11/ark-helpers-vol/helpers.img`, copied with
+    `cp --sparse=never` so it stays fully allocated (root, mode 600, 40,000,000,000 B, `xfs_repair -n` clean).
+    `src/ark-volume.sh` names it. Home, the relay and cache unallocated space were unchanged. The disk17 copy is the
+    fallback until a day of normal use. Until it's deleted, `/mnt/user/ark-helpers-vol/` shows two same-named files;
+    use only the `/mnt/disk11` path.
   - The new folder is not exported over SMB. The old folders stay as `*.pre-disk17` on the cache until a later tidy-up.
     `GitHub` and `brain` are still on the cache, uncapped.
   - Cache unallocated was unchanged by the move (29,999,808,512 B). Only a balance returns freed space.
