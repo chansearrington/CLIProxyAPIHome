@@ -529,6 +529,9 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
     (`8.0.80-fleet.N`) get built only if upstream declines or goes quiet. Until then the short 503 bursts continue.
   - If fleet versions get built, each one publishes automatically once its build and tests pass, with no manual
     approval. (I recommended a GitHub approval click instead.)
+  - **Superseded 2026-12-22 (Chanse):** upstream went quiet after 12-17, but Chanse chose **not** to build fleet CPA
+    versions: the short 503 bursts aren't worth carrying a fork. The fix reaches the fleet only if upstream merges and
+    releases #8934.
   - Plan the Copilot move to the built-in provider now, without changing anything live.
 - Copilot decision (Chanse, 2026-12-09, review page `DVSeRFTtjA`): Home's usage shows Copilot was used only through the
   MacBook node: 550 requests from 09-30 to 11-03, 242 of them failed, plus 4 test requests per mini on 10-08. It has
@@ -542,3 +545,157 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
 - Key 12 is in 1Password SKYNET as "CPA Home access — Hyper's RTX".
 - Home's database was 74 GB on 2026-12-06 (46 GB on 11-19, about 1.5 GB a day, mostly usage rows). Chanse chose
   to keep all history for now; revisit at about 150 GB.
+
+## December 21: Claude Opus 5.6 and Sonnet 5.6 (temporary model list)
+
+- Anthropic released `claude-opus-5-6` and `claude-sonnet-5-6` (both 1M input, 128K output, adaptive thinking
+  only, effort low to max). Our Claude accounts list them (Anthropic's `/v1/models`, read through Home's
+  `/requests/api-call`). The official CPA model list (`router-for-me/models`) does not have them yet.
+- Same route as GPT 6.3 Astra: Home's `models` config points `catalog` and `codex-catalog` at the fork
+  `chansearrington/models`, branch `fleet` (`582a467`, upstream `0a76088` plus the two entries). The entries clone
+  upstream's `claude-opus-5-5` / `claude-sonnet-5-5`, with Sonnet 5.6 given Opus's thinking settings because Anthropic
+  reports no disabled or between-tools thinking for it. There was no override before, so the rollback is
+  `DELETE /v8/management/config/models`.
+- **Reverted the same day (19:07 CT):** upstream added both models (with the same 1M/128K and adaptive-only thinking),
+  so the override was removed with `DELETE /v8/management/config/models`. Home again follows the official list. A
+  minute later Home and all six nodes listed both models, all six answered a real request on each, and all six Claude
+  Code menus still showed Opus 5.6 and Sonnet 5.6. The fork `chansearrington/models` is no longer referenced by Home.
+- Verified the same day: Home lists both, and all six nodes list them and answered a real request on each. Claude
+  Code 2.1.354 on the MacBook ran `claude-opus-5-6[1m]` and `claude-sonnet-5-6[1m]`.
+- Claude Code menus: Home's catalog task replaced the Opus 5.5 and Sonnet 5.5 rows with 5.6 on five machines by
+  itself. On the RTX it kept the 5.5 rows as custom rows (they had been hand-saved with the Astra/Neon edits), so they
+  were removed by hand (backup `settings.json.bak-claude56-*`); the task left that alone afterwards. The MacBook's
+  default model moved from `claude-sonnet-5-5` to `claude-sonnet-5-6`. All four minis' OpenClaw menus list both models.
+- OpenClaw agents (Chanse, 2026-12-22): every agent default or fallback that named `cpa-gui/claude-opus-5-5` now names
+  `cpa-gui/claude-opus-5-6`. Lara and Hyper default to Opus 5.6; Moxy and Chip keep Sol 6.1 with Opus 5.6 as a fallback
+  (also Moxy's and Chip's librarian and Chip's main agent). The gateways hot-reloaded the change at 06:24Z with no
+  restart. Opus 5.5 stays in the menus, and existing session pins are untouched. Backups: `openclaw.json.bak-opus56-*`.
+
+## December 23: Ark helper client key (decision 1585, HYPE-16119)
+
+- Home client key **13**, "Agent OS — Ark helpers" (user Chanse, channel group 1 only), is used only by the Ark helper
+  container, so its use shows on its own and can be cut off alone (`DELETE` that one key). The value lives only in
+  `/mnt/cache/appdata/ark-helpers/secrets/cpa-client-key` on the Ark (root, mode 600, folder 700; not `/root`, which
+  Unraid keeps in RAM). Tested 08:37Z through the MacBook relay on Haiku 5.5 and Sol 6.2.
+- **Ark relay (7th node, Chanse approved in session 2026-12-23):**
+  - **Setup:**
+    - Container `ark-helpers-relay` runs the official `eceasy/cli-proxy-api` v8.0.80, pinned by digest
+      `sha256:0695ae87…3662f8` (binary `c61ac47f…86adb5`).
+    - Restart `unless-stopped`, 1 GB / 2 CPU cap, no published ports, Docker network `ark-helpers`.
+    - Home node "The Ark helpers" `af5df6bd-025c-43f5-9a0d-4f6265d1da7c`, enrolled with `POST /certificates/clients`.
+    - It is **not** in the fleet rollout policy, so Home never upgrades it. Upgrade it by hand (new digest) when the fleet
+      moves, e.g. at the 8.1 move.
+    - Folder `/mnt/cache/appdata/ark-helpers/relay/` (700): `config.yaml`, `home.env` (HOME_JWT, 600), `auth/` (node
+      certificate), `plugins/`, `logs/`.
+  - **Connecting:** CPA serves on `127.0.0.1:18317` inside its container (the node comes up on loopback even with
+    `host: "0.0.0.0"` in config.yaml), so helpers join with `--network container:ark-helpers-relay` and use
+    `ANTHROPIC_BASE_URL=http://127.0.0.1:18317` with key 13.
+  - **Network:** outbound needs Home `:8327` and normal HTTPS to Anthropic/OpenAI.
+  - **Neon:** not available there (no agy app).
+  - **Tested:** 2026-12-23 15:17Z with key 13: Haiku 5.5, Sol 6.2 and Sonnet 5.6 via `/v1/messages`.
+  - **Removal:** stop and remove the container, delete the node and key 13 in Home, then delete the folder.
+
+## December 24: Home gets first claim on the Ark's CPU
+
+- Relay bursts on 12-24 (00:54, 00:56, 03:10, 05:03 CT) were Home fencing nodes because its single SQLite writer missed
+  the 3 s heartbeat save (`subscription heartbeat persistence expired; fencing lifetime`). They were not network drops.
+  At 03:10 the cause was CPU: about 19 Hype helper starts (each `claude` start burns about 5–6 cores) on top of Plex
+  transcodes pushed the load to 52 on 20 cores. Disk pressure alone did not do it: the mover and a 150 GB SMB media copy
+  ran at 40% I/O pressure with Home normal. Some slow periods (01:25–01:59, 13:17–13:26) had an idle Ark, so at least
+  one cause is still open.
+- Chanse approved (2026-12-24): `cpu_shares: 10240` in `/mnt/cache/appdata/cpa-home/docker-compose.yml` (cgroup
+  weight 639, default 100), applied live with `docker update` and no restart. Rollback: remove the line, then run
+  `docker update --cpu-shares 1024 cpa-home`. Hype capped its helper container at 8 CPUs (weight 35) with a shared
+  start gate (20 s apart).
+- Read-only diagnostics on the Ark:
+  - `fleet-jobs/slowsql-report.sh [since]` gives slow writes per hour from Home's log (normal is about 55–70 an hour).
+  - `fleet-jobs/home-slow-sampler/` holds a 24 h per-minute sampler (stop it with the PID in `sampler.pid`).
+- **Root cause of the 12-24 outages (11:40–18:41 CT):** the btrfs cache pool ran out of *unallocated* space, even with
+  hundreds of GiB free inside existing chunks. From 12:05 the kernel logged `critical space allocation error, dev loop2` /
+  error 28 on the Docker image (`/mnt/cache/system/docker/docker-xfs.img`, 150 GB, copy-on-write on btrfs). Docker then
+  hung from 13:40 (`docker logs` blocked), so Home was unreachable while the Ark looked idle. At 17:42 XFS in the image
+  hit corruption and shut down.
+- Recovery was done by a Codex session Chanse opened on the MacBook at 17:22. It ran `btrfs balance -dusage=0` and
+  `-musage=0` (with enospc errors), then `xfs_repair -L` (log zeroed; bad inodes removed; completed). It recreated cpa-home
+  and ark-helpers-relay from their compose and config (Docker was back at 17:50), and moved CPA backups and recovery copies
+  to `/mnt/disk17/cpa-home-repair/20261224-relocated/`. Home's database is bind-mounted, not in the image: it restarted
+  cleanly, with no database errors. Some household apps lost configuration in the `-L` repair. Container logs from
+  before 17:50 are gone.
+- At 19:22 CT the pool still had only **22 GiB unallocated** (1841 of 1863 GiB allocated, 442 GiB free inside
+  chunks). Hold big copies, rebuilds and the 8.1.18 upgrade until a light balance has reclaimed space.
+
+## December 25: holiday Claude rotation and the order job's backup folder
+
+- **Holiday rotation (Hype Orchestrator, decision 1639), until 2027-01-04 00:00Z:**
+  - `fleet-jobs/holiday-spread/spread.py` runs every 5 minutes. Its cron file is
+    `/boot/config/plugins/dynamix/holiday-spread.cron` (`2-59/5`), and it runs under `979.lock`.
+  - It takes the 4 accounts with weekly room that refill soonest and rotates first place among them every 30 minutes.
+    The reserve (chanse.arrington@gmail) stays at 2 and Microsoft at 1.
+  - Fill-first sends everything to one account, and equal priorities don't spread: ties go to the lowest ID.
+    Round-robin would spread requests but break prompt caching (about 99% cache hits), so it isn't used.
+  - Every change is logged with before/after in `fleet-jobs/claude-order-changes.log`.
+  - The decision-979 job is held for the whole rotation (`fleet-jobs/979-HOLD`), so the two jobs don't fight.
+  - **Removal after 2027-01-04:** delete the cron file, run `update_cron`, remove `979-HOLD`, and clear the expired
+    `979.json` holdouts.
+- **Measured burn (cached Claude Code work):** about 220–330 requests per 1% of a Max 20x week, so one week is about
+  22k–33k requests. Anthropic refused no requests for speed up to about 440 requests a minute. A full week shows up
+  from Anthropic as `rate_limit_error` "would exceed your account's rate limit".
+- **Fable:** Anthropic's `/api/oauth/usage` returns a separate `weekly_scoped` Fable window, which resets with the week.
+  Home's quota reader stores only the 7-day window, so keeping Fable in Home needs a code change and a new build.
+  - Reset grants come from `?cedar_ember=1&skip_spend=1`. Each account holds Fable grants (`launch-2610-fable`) but
+    no weekly ones.
+  - The grants say type "full" and `gives_back_weekly: true`. Whether pressing one gives back the whole week is
+    unverified.
+- **Order job backup folder:** since the 12-24 recovery, `data/backups` is a symlink to
+  `/mnt/disk18/cpa-home-archives/backups`. auto979 refuses symlinked backup folders, so it couldn't write
+  (`backup_directory_missing`).
+  - Its `BACKUPS` now points at that real folder, keeping the Codex move. Backup of the old script:
+    `auto979.py.bak-backupdir-*`.
+  - The self-test's fake Home now answers the job's fleet-policy check. That check was added after the self-test was
+    written, so the apply section had been failing.
+  - All job sections pass. The last section still fails because it tests the one-time `install-shadow.py`, which is no
+    longer in the folder.
+- **Helpers' disk:** Hype's helpers get a fixed 40 GB image file on disk17 for `/work`, `/data`, `/spool` and
+  `/mirror.git`, so they can't fill the cache pool again.
+  - Done 12:30 CT: `/mnt/disk17/ark-helpers-vol/helpers.img` (XFS; the Ark's kernel has no ext4) is loop-mounted
+    `nosuid,nodev` at `/mnt/cache/appdata/ark-helpers/vol`. The empty mount folder is `chattr +i`, so writes fail if it
+    is ever unmounted.
+  - User Scripts `ark-helpers-mount` (disks_mounted) and `ark-helpers-unmount` (stopping_svcs; waits up to 120 s, never
+    forces) handle array start and stop. The helpers container keeps restart "no" and is started by hand only after the
+    mount.
+  - The new folder is not exported over SMB. The old folders stay as `*.pre-disk17` on the cache until a later tidy-up.
+    `GitHub` and `brain` are still on the cache, uncapped.
+  - Cache unallocated was unchanged by the move (29,999,808,512 B). Only a balance returns freed space.
+  - The cache pool had 28 GiB unallocated at 10:53Z.
+  - Reclaiming more takes a small filtered balance (`-dusage=10`, raised in steps). That's for Chanse's Codex session
+    to run in a quiet window.
+- **Claude status file for Operations (decision 1662):** `fleet-jobs/claude-status/status.json`.
+  - About every 14 minutes the reserve-cap job's all-account sweep reads each Claude account's usage page
+    (`EXTRA_EVERY_S` 780; it was 1800). It reads it once, with the reset option (`?cedar_ember=1`; never add
+    `skip_spend=1`, which drops `extra_usage` and `spend`, the paid-overage fields Operations relies on), and
+    `claude_status.write()` writes the file from that same read.
+  - Per account it records weekly, Fable and five-hour percentages and reset times, the Fable share of the week, the
+    reset grants and the number of resets held. It also records paid overage: `extra_usage_enabled`,
+    `extra_usage_spent`, `extra_usage_currency` and `extra_usage_monthly_limit`.
+  - Home's quota rows show no extra-usage window when overage is off with no limit or spend (`claudeExtraUsageWindow`).
+    So "no row" there means off, not unknown.
+  - Home's own 30-minute probe gets 429 on the Gmail reserve and chanse@hypesports, which the cap job reads every
+    2 minutes. Home re-checks idle accounts only every 6 hours. Use the status file for current numbers.
+  - It's read-only: no sign-ins and no Home writes.
+  - It uses one reader per account because a second read of the same account within a couple of minutes gets a 429.
+  - It's a separate step in the cap job: if writing the file fails, the cap still runs.
+  - Operations' report-only SSH key (decision 1497) can print only `reserve-cap/status.json`, so that report also
+    carries a copy of the file in `claude_status`. The report is rewritten every 2 minutes; the copy inside refreshes
+    about every 14. The key is unchanged.
+  - Backups of the cap job: `reserve_cap.py.bak-claudestatus-*` and `-claudestatus2-*`.
+- **Codex pace reads for Operations (HYPE-17887, 2026-12-26):**
+  - The cap job also reads OpenAI's usage page (`wham/usage`) for Hotmail, Developer and HypeSports once an hour
+    (`CODEX_EVERY_S` 3600). It writes `codex_status` into reserve-cap/status.json with `plan_type` and, per window,
+    `used_percent`, `limit_window_seconds`, `reset_after_seconds` and `reset_at`.
+  - Gmail Codex reuses the cap's own 2-minute read; it gets no second read.
+  - It's a separate step: if it fails, the cap still runs. Backup: `reserve_cap.py.bak-codexstatus-20261226T144558Z`.
+  - A read uses no allowance and does not start the weekly timer. On fully unused Developer, two reads 3.5 minutes apart
+    both showed `reset_after_seconds` 604800, and `reset_at` moved forward by the gap between them. A started window
+    would have kept `reset_at` fixed.
+- **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
+  (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
