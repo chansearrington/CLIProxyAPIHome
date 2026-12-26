@@ -688,5 +688,14 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
     carries a copy of the file in `claude_status`. The report is rewritten every 2 minutes; the copy inside refreshes
     about every 14. The key is unchanged.
   - Backups of the cap job: `reserve_cap.py.bak-claudestatus-*` and `-claudestatus2-*`.
+- **Codex pace reads for Operations (HYPE-17887, 2026-12-26):**
+  - The cap job also reads OpenAI's usage page (`wham/usage`) for Hotmail, Developer and HypeSports once an hour
+    (`CODEX_EVERY_S` 3600). It writes `codex_status` into reserve-cap/status.json with `plan_type` and, per window,
+    `used_percent`, `limit_window_seconds`, `reset_after_seconds` and `reset_at`.
+  - Gmail Codex reuses the cap's own 2-minute read; it gets no second read.
+  - It's a separate step: if it fails, the cap still runs. Backup: `reserve_cap.py.bak-codexstatus-20261226T144558Z`.
+  - A read uses no allowance and does not start the weekly timer. On fully unused Developer, two reads 3.5 minutes apart
+    both showed `reset_after_seconds` 604800, and `reset_at` moved forward by the gap between them. A started window
+    would have kept `reset_at` fixed.
 - **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
   (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
