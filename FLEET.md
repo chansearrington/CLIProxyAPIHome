@@ -703,5 +703,9 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - A read uses no allowance and does not start the weekly timer. On fully unused Developer, two reads 3.5 minutes apart
     both showed `reset_after_seconds` 604800, and `reset_at` moved forward by the gap between them. A started window
     would have kept `reset_at` fixed.
+- **Codex order (Chanse, 2026-12-27, decision 1697(6), page CUKZdNXzY1):** Chanse's Gmail Codex account is used
+  **last**. It is now priority 0 (was 4); Hotmail 3, Developer 2 and HypeSports 1 are unchanged. Set 10:46:50 CT. The
+  next minute's 21 Codex requests all went to Hotmail. The reserve cap still applies. This supersedes the 12-16 "Gmail
+  Codex stays priority 4" choice. Backup: `reserve-cap/codex-priorities-before-20261227T164648Z.json`.
 - **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
   (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
