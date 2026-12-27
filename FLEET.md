@@ -634,6 +634,11 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - Fill-first sends everything to one account, and equal priorities don't spread: ties go to the lowest ID.
     Round-robin would spread requests but break prompt caching (about 99% cache hits), so it isn't used.
   - Every change is logged with before/after in `fleet-jobs/claude-order-changes.log`.
+  - **Reserve first until Dec 29 (Hype Ops via the Orchestrator, 2026-12-27, under decisions 1544/1639):** the Gmail
+    reserve had sat at 0% since 12-23 and its week would lapse unused. `spread.py` now puts it first until
+    `RESERVE_FIRST_UNTIL` (2026-12-30 01:00Z, its renewal), then back to 2 by itself. Live 17:03 CT 12-27; the next minute's
+    55 Claude requests all used it. Not through Jan 3, because Chanse moved his Gmail Codex to last the same morning.
+    Backup: `spread.py.bak-reservefirst-20261227T230308Z`.
   - The decision-979 job is held for the whole rotation (`fleet-jobs/979-HOLD`), so the two jobs don't fight.
   - **Removal after 2027-01-04:** delete the cron file, run `update_cron`, remove `979-HOLD`, and clear the expired
     `979.json` holdouts.
