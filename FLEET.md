@@ -712,5 +712,28 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   **last**. It is now priority 0 (was 4); Hotmail 3, Developer 2 and HypeSports 1 are unchanged. Set 10:46:50 CT. The
   next minute's 21 Codex requests all went to Hotmail. The reserve cap still applies. This supersedes the 12-16 "Gmail
   Codex stays priority 4" choice. Backup: `reserve-cap/codex-priorities-before-20261227T164648Z.json`.
+- **Paid-use guard (HYPE-19873, Hype Orchestrator via Operations, live 2026-12-29 06:56:55Z):**
+  - `reserve-cap/paid_guard.py`, called by the cap job after its 13-minute sweep (inside a try: a guard failure never
+    stops the cap). It covers every Claude account the cap job doesn't already cap. It reads only the claude-status file
+    from that sweep, plus Home's quota snapshot for accounts it can't read, so it adds no usage-page reads.
+  - Nobody may switch Claude paid use on without Chanse's yes. So a good reading of paid use ON switches the account off
+    in Home at once. OFF keeps it in at any %: a full account is just refused, and the relay retries the same request on
+    the next account within seconds (12-28: 14 refusals, all retried, no session saw an error).
+  - Can't read (the usage page 429s near the limit), or the reading has no paid-use field:
+    - last good reading ON: off;
+    - last good reading OFF and under 6 h old: stays in;
+    - last good reading older than 6 h: off if the newest known % (that reading or Home's quota, whichever is newer)
+      is 98 or more;
+    - never read: stays in, flagged.
+    - Brake: with 3+ enabled Claude accounts unreadable at once, the 6-hour rule only reports.
+    - A claude-status file older than 30 min counts as unreadable.
+  - Floor: never fewer than 2 accounts switched on with room (newest % under 98). A switch-off that would break it is
+    held with alert "floor". Exception: an ON reading at 98%+ goes out anyway, because it would start paying.
+  - Returns only its own switch-offs, once a reading is OFF and under 95%. Never touches priorities or a person's
+    switch-off.
+  - Reports: the `paid_guard` block in `reserve-cap/status.json` (Ops' report key reads it), and `changes.jsonl` lines with
+    `"rule": "paid_guard"`. State: `paid_guard_state.json`.
+  - Self-tests: `python3 -I paid_guard.py --selftest` (cases A–T). Dry run: `python3 paid_guard.py --dry`.
+  - Undo: restore `reserve_cap.py.bak-paidguard-20261229T065655Z`.
 - **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
   (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
