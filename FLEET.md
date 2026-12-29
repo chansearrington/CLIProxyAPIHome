@@ -634,14 +634,21 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - Fill-first sends everything to one account, and equal priorities don't spread: ties go to the lowest ID.
     Round-robin would spread requests but break prompt caching (about 99% cache hits), so it isn't used.
   - Every change is logged with before/after in `fleet-jobs/claude-order-changes.log`.
-  - **Reserve first until Dec 29 (Hype Ops via the Orchestrator, 2026-12-27, under decisions 1544/1639):** the Gmail
-    reserve had sat at 0% since 12-23 and its week would lapse unused. `spread.py` now puts it first until
-    `RESERVE_FIRST_UNTIL` (2026-12-30 01:00Z, its renewal), then back to 2 by itself. Live 17:03 CT 12-27; the next minute's
-    55 Claude requests all used it. Not through Jan 3, because Chanse moved his Gmail Codex to last the same morning.
-    Backup: `spread.py.bak-reservefirst-20261227T230308Z`.
+  - **Gmail Claude used last (decision 1735, Chanse 2026-12-29, page UEma1m52OR: no new Claude accounts; "But use it
+    last.")**:
+    - Live 14:52Z. The reserve-first exception (Dec 27–29) is removed, so `spread.py` keeps the Gmail reserve at 2,
+      below every other Claude account; Microsoft stays at 1.
+    - Its ceiling is 100% until 2027-01-10 00:00 CT (06:00Z). After that the normal rule applies: off at 45%, back on
+      under 40%, fail closed. `reserve_cap.py` sets this with per-account `HOLIDAY_UNTIL`. Gmail Codex keeps its
+      Jan 3 18:00 CT end.
+    - Home routes fill-first with no session-sticky routing, so Gmail gets work only while every account above it is
+      cooling down (weekly, five-hour or a short limit). Sessions leave it as soon as another account has room.
+    - Backups: `*.bak-1735-20261229T145202Z`.
   - The decision-979 job is held for the whole rotation (`fleet-jobs/979-HOLD`), so the two jobs don't fight.
-  - **Removal after 2027-01-04:** delete the cron file, run `update_cron`, remove `979-HOLD`, and clear the expired
-    `979.json` holdouts.
+  - **At 2027-01-04 00:00Z** `spread.py` lifts `979-HOLD` itself (under `979.lock`, logged in
+    `claude-order-changes.log`) and then does nothing. auto979 takes over and keeps the reserve last: it only reshuffles
+    the numbers its eligible accounts already hold. Later tidy: delete the cron file, run `update_cron`, and clear the
+    expired `979.json` holdouts.
 - **Measured burn (cached Claude Code work):** about 220–330 requests per 1% of a Max 20x week, so one week is about
   22k–33k requests. Anthropic refused no requests for speed up to about 440 requests a minute. A full week shows up
   from Anthropic as `rate_limit_error` "would exceed your account's rate limit".
@@ -734,6 +741,8 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - Reports: the `paid_guard` block in `reserve-cap/status.json` (Ops' report key reads it), and `changes.jsonl` lines with
     `"rule": "paid_guard"`. State: `paid_guard_state.json`.
   - Self-tests: `python3 -I paid_guard.py --selftest` (cases A–T). Dry run: `python3 paid_guard.py --dry`.
+  - Since decision 1735, it also applies rule 1 (paid use ON → off) to the two accounts the cap job owns (Gmail Claude,
+    HypeSports). It never switches them back on.
   - Undo: restore `reserve_cap.py.bak-paidguard-20261229T065655Z`.
 - **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
   (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
