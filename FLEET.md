@@ -644,6 +644,14 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
     - Home routes fill-first with no session-sticky routing, so Gmail gets work only while every account above it is
       cooling down (weekly, five-hour or a short limit). Sessions leave it as soon as another account has room.
     - Backups: `*.bak-1735-20261229T145202Z`.
+  - **First place moves every 60 minutes, not 30 (HYPE-19575, Orchestrator ruling 296464, live 2026-12-29 18:58:07Z):**
+    `SLOT` 1800 → 3600 in `spread.py`, one line. Operations measured that a session landing on another account rewrites its
+    whole prompt cache (about 334k tokens against 1.3k when it stays): 1,222 such requests were 40.5% of all Claude use
+    in 12 hours. The switch minute was chosen so it caused no extra move. Undo: copy
+    `spread.py.bak-19575-slot-20261229T185807Z` back. A fuller "stay until 80% of the five hours" rule and a Fable
+    split are staged for review (`/tmp/sticky`, `/tmp/d19575j`); Home's built-in session stickiness
+    (`routing.session-affinity`, off) adds a database write per request on the single SQLite writer, so it waits for a
+    measured trial after Jan 10.
   - The decision-979 job is held for the whole rotation (`fleet-jobs/979-HOLD`), so the two jobs don't fight.
   - **At 2027-01-04 00:00Z** `spread.py` lifts `979-HOLD` itself (under `979.lock`, logged in
     `claude-order-changes.log`) and then does nothing. auto979 takes over and keeps the reserve last: it only reshuffles
