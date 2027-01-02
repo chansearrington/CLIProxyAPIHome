@@ -754,3 +754,32 @@ Record: [ws-0063 RTX node](docs/fleet/ws-0063-rtx-node.md).
   - Undo: restore `reserve_cap.py.bak-paidguard-20261229T065655Z`.
 - **The Unraid scheduler balances the cache pool monthly:** `-dusage=50` on the 1st at 03:05
   (`/boot/config/plugins/dynamix/*.cron`). The next run is 2027-01-01 03:05 CT, under the live Home.
+
+## January 2: sign-in wake for job-switched-off Claude accounts (#164)
+
+- **Why:** Home stops refreshing a disabled account's sign-in, so about 8 h after the cap job or the paid-use guard
+  switches a Claude account off, its usage page 429s for good and the job can never see it is safe to switch back on
+  (decision 1768 lesson). Gmail Claude goes back under the 50% rule on 2027-01-10 00:00 CT.
+- **Installed 2027-01-02 15:00:04Z** (Hype Operations' go, Orchestrator 320101) with
+  `reserve-cap/stage-164/install_164.sh`. It checks the two live scripts' hashes and all self-tests, then backs up
+  `reserve_cap.py`, `paid_guard.py` and `paid_guard_state.json` as `*.bak-164-20270102T150004Z`.
+- **`reserve-cap/signin_wake.py`** runs every cap round after the paid-use guard, inside its own try. It only wakes a
+  Claude account that the job itself switched off (never a person's switch-off, never Microsoft), whose last paid-use
+  reading is a plain OFF with nothing spent, and whose sign-in expires within 2 h (or already has). A wake is: switch it
+  on, `POST /credentials/refresh {"auth_index": id}`, then switch it off again (3 tries; a failure shows as
+  `signin_wake.error`). A failed refresh backs off 1 h. It logs to `changes.jsonl` with `"rule": "signin_wake"`, state
+  in `wake_state.json`, and a `signin_wake` block in `status.json`. Alerts: `wake_failed`, `no_expiry`,
+  `no_paid_use_reading`; `backing_off` shows as an account's reason. It reads only the `expired` field of a sign-in.
+- **`paid_guard.py`** now stores the paid-use reading for the two accounts the cap job owns too (Gmail Claude,
+  HypeSports), so the wake has a reading for them. The first was on record at 15:10:04Z (Gmail: OFF, spent 0).
+- **`reserve_cap.py`:** if Gmail Claude's usage page can't be read, it stays in for up to 20 minutes when its last good
+  reading was under 40%, instead of being switched off after two failures. Everything else still fails closed.
+- The staged Saturday snapshot seed (`seed_164.py`) was not needed: installing early meant the guard records Gmail's
+  reading itself. The install printed "no seed: no good snapshot", as expected.
+- Accepted: five clean cap rounds, no new lines in `errors.log`, no new actions in `changes.jsonl`, `signin_wake` with no
+  alerts and no error.
+- **Undo:** `bash reserve-cap/stage-164/undo_164.sh` (takes the cap lock, restores both scripts from the `.bak-164-*`
+  copies, removes `signin_wake.py` and any seeded entry, reruns the self-tests).
+- Also on 2027-01-02 04:10Z (Orchestrator's yes): Moxy's and Chip's OpenClaw fallbacks, which named a model the relays
+  no longer serve, are now `["cpa-gui/gpt-6.2-sol", "cpa-gui/claude-opus-5-6"]` (backups
+  `openclaw.json.bak-fallbacks-20270102T041014Z` / `…T041108Z`).
